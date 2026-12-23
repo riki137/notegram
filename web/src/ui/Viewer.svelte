@@ -48,8 +48,10 @@
         <!-- svelte-ignore a11y_media_has_caption, a11y_autoplay -->
         <video src={fileUrl(f)} poster={f.has_thumb ? thumbUrl(f.id) : undefined} controls autoplay playsinline></video>
       {:else}
+        <!-- Not every browser can show every format, HEIC for example. The thumbnail always works. -->
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-        <img src={fileUrl(f)} alt={f.name} width={f.width} height={f.height} style:background-image="url({f.has_thumb ? thumbUrl(f.id) : blur(f.thumbhash)})" ondblclick={() => (zoomed = !zoomed)} />
+        <img src={fileUrl(f)} alt={f.name} width={f.width} height={f.height} style:background-image="url({f.has_thumb ? thumbUrl(f.id) : blur(f.thumbhash)})" ondblclick={() => (zoomed = !zoomed)}
+          onerror={(e) => f.has_thumb && ((e.currentTarget as HTMLImageElement).src = thumbUrl(f.id))} />
       {/if}
     {/key}
   </div>

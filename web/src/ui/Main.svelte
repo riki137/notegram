@@ -149,7 +149,7 @@
       <button class="icon-button" aria-label="Close search" onclick={closeSearch}><Icon name="back" /></button>
       <input class="field" type="search" placeholder="Search messages and files" bind:value={query} {@attach focus} />
     {:else}
-      <h1>Saved{#if !store.online}<small role="status">{navigator.onLine ? "Connecting…" : "Offline"}</small>{/if}</h1>
+      <h1 class="brand"><img src="/icon.svg" alt="" width="30" height="30" />Notessimo{#if !store.online}<small role="status">{navigator.onLine ? "Connecting…" : "Offline"}</small>{/if}</h1>
       <button class="icon-button" aria-label="Search" onclick={() => (searching = true)}><Icon name="search" /></button>
       <button class="icon-button" aria-label="Settings" onclick={() => (ui.settings = true)}><Icon name="settings" /></button>
     {/if}
@@ -198,7 +198,10 @@
   header { flex: none; background: var(--bar); padding-top: env(safe-area-inset-top); z-index: 2; }
   header .column { display: flex; align-items: center; min-height: 54px; padding: 0 6px; }
   h1 { flex: 1; margin: 0; padding-left: 10px; font-size: 18px; font-weight: 650; }
-  h1 small { margin-left: 10px; font-size: 14px; font-weight: 400; color: var(--quiet); }
+  .brand { display: flex; align-items: center; gap: 10px; padding-left: 8px; }
+  /* Only worth mentioning when it takes a while. */
+  h1 small { font-size: 14px; font-weight: 400; color: var(--quiet); animation: appear 0.2s 1s both; }
+  @keyframes appear { from { opacity: 0; } }
   .stage { flex: 1; min-height: 0; position: relative; background: var(--canvas); overflow: hidden; }
   /* Five staff lines, the one decoration in the app. */
   .stage::before {

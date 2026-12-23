@@ -1,3 +1,4 @@
+import { ui } from "./ui.svelte";
 import { fileUrl, isDesktop } from "./api";
 import type { FileInfo } from "./types";
 
@@ -9,8 +10,11 @@ export const isTouch = matchMedia("(pointer: coarse)").matches;
 /** Types a viewer can open. Everything else is only saved, so a click never starts a program. */
 export const canOpen = (f: FileInfo) => /^(text|image|video|audio)\/|^application\/pdf$/.test(f.mime);
 
+const desktop = (command: "save_file" | "open_file", f: FileInfo) =>
+  invoke(command, { url: fileUrl(f, command === "save_file"), name: f.name }).catch(() => ui.say(`${f.name} couldn't be downloaded`));
+
 export async function save(f: FileInfo) {
-  if (isDesktop) return invoke("save_file", { url: fileUrl(f, true), name: f.name });
+  if (isDesktop) return desktop("save_file", f);
   const a = document.createElement("a");
   a.href = fileUrl(f, true);
   a.download = f.name;
@@ -19,7 +23,7 @@ export async function save(f: FileInfo) {
 
 export async function open(f: FileInfo) {
   if (!canOpen(f)) return save(f);
-  if (isDesktop) return invoke("open_file", { url: fileUrl(f), name: f.name });
+  if (isDesktop) return desktop("open_file", f);
   window.open(fileUrl(f), "_blank", "noopener");
 }
 
