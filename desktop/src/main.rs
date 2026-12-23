@@ -125,7 +125,7 @@ fn show(app: &AppHandle) {
     }
 }
 
-#[cfg(windows)]
+#[cfg(feature = "tray")]
 fn tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::{
         menu::{Menu, MenuItem},
@@ -169,7 +169,7 @@ fn main() {
             #[cfg(not(target_os = "linux"))]
             let window = window.disable_drag_drop_handler();
             window.build()?;
-            #[cfg(windows)]
+            #[cfg(feature = "tray")]
             tray(app)?;
             Ok(())
         })
@@ -178,7 +178,7 @@ fn main() {
                 window.state::<Dropped>().0.lock().unwrap().extend(paths.iter().cloned());
             }
             // Stays in the Dock or the tray when its window closes, so opening it again is instant.
-            #[cfg(any(target_os = "macos", windows))]
+            #[cfg(any(target_os = "macos", feature = "tray"))]
             tauri::WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window.hide();
