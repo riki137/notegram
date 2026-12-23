@@ -1,4 +1,4 @@
-package io.github.riki137.notessimo.ui
+package io.github.riki137.notegram.ui
 
 import android.content.Context
 import android.content.SharedPreferences
@@ -13,11 +13,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import io.github.riki137.notessimo.FileInfo
-import io.github.riki137.notessimo.Message
-import io.github.riki137.notessimo.Repo
-import io.github.riki137.notessimo.json
-import io.github.riki137.notessimo.prepare
+import io.github.riki137.notegram.FileInfo
+import io.github.riki137.notegram.Message
+import io.github.riki137.notegram.Repo
+import io.github.riki137.notegram.json
+import io.github.riki137.notegram.prepare
 import kotlinx.coroutines.launch
 
 class PairLink(val server: String, val code: String)

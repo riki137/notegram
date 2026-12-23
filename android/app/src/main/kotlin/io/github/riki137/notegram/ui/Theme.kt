@@ -1,4 +1,4 @@
-package io.github.riki137.notessimo.ui
+package io.github.riki137.notegram.ui
 
 import android.content.Intent
 import android.net.Uri

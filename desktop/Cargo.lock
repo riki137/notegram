@@ -2101,7 +2101,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "notessimo-desktop"
+name = "notegram-desktop"
 version = "0.1.0"
 dependencies = [
  "arboard",

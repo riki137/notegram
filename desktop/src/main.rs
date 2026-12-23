@@ -109,10 +109,10 @@ fn clipboard_image() -> Result<Response> {
     Err("Not needed on this system".into())
 }
 
-/// Called when the page has put the messages on screen. `NOTESSIMO_TIMING=1` prints how long opening took.
+/// Called when the page has put the messages on screen. `NOTEGRAM_TIMING=1` prints how long opening took.
 #[tauri::command]
 fn ready(started: State<Started>) {
-    if std::env::var_os("NOTESSIMO_TIMING").is_some() {
+    if std::env::var_os("NOTEGRAM_TIMING").is_some() {
         println!("messages on screen after {} ms", started.0.elapsed().as_millis());
     }
 }
@@ -131,11 +131,11 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
         menu::{Menu, MenuItem},
         tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     };
-    let open = MenuItem::with_id(app, "open", "Open Notessimo", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open Notegram", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     TrayIconBuilder::new()
         .icon(app.default_window_icon().expect("the bundle has an icon").clone())
-        .tooltip("Notessimo")
+        .tooltip("Notegram")
         .menu(&Menu::with_items(app, &[&open, &quit])?)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| if e.id == "quit" { app.exit(0) } else { show(app) })
@@ -162,7 +162,7 @@ fn main() {
                 let _ = std::fs::remove_dir_all(dir.join("opened"));
             }
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
-                .title("Notessimo")
+                .title("Notegram")
                 .inner_size(480.0, 760.0)
                 .min_inner_size(320.0, 400.0);
             // Everywhere but Linux the page receives dropped files itself, exactly as in a browser.
@@ -186,7 +186,7 @@ fn main() {
             _ => {}
         })
         .build(tauri::generate_context!())
-        .expect("Notessimo could not start")
+        .expect("Notegram could not start")
         .run(|_app, _event| {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = _event {

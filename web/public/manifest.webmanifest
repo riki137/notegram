@@ -1,6 +1,6 @@
 {
-  "name": "Notessimo",
-  "short_name": "Notessimo",
+  "name": "Notegram",
+  "short_name": "Notegram",
   "description": "Your saved messages, on every device",
   "id": "/",
   "start_url": "/",

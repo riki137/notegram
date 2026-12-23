@@ -29,14 +29,14 @@ struct Server {
 impl Server {
     fn start() -> Self {
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        let dir = std::env::temp_dir().join(format!("notessimo-test-{}-{port}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("notegram-test-{}-{port}", std::process::id()));
         let child = Self::spawn(&dir, port);
         Self { child, dir, port }
     }
     fn spawn(dir: &PathBuf, port: u16) -> Child {
-        let child = Command::new(env!("CARGO_BIN_EXE_notessimo"))
-            .env("NOTESSIMO_DATA", dir)
-            .env("NOTESSIMO_PORT", port.to_string())
+        let child = Command::new(env!("CARGO_BIN_EXE_notegram"))
+            .env("NOTEGRAM_DATA", dir)
+            .env("NOTEGRAM_PORT", port.to_string())
             .stdout(Stdio::null())
             .spawn()
             .unwrap();

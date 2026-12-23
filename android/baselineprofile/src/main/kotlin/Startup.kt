@@ -1,4 +1,4 @@
-package io.github.riki137.notessimo.baselineprofile
+package io.github.riki137.notegram.baselineprofile
 
 import androidx.benchmark.macro.BaselineProfileMode
 import androidx.benchmark.macro.CompilationMode
@@ -13,7 +13,7 @@ import androidx.test.uiautomator.Until
 import org.junit.Rule
 import org.junit.Test
 
-private const val APP = "io.github.riki137.notessimo"
+private const val APP = "io.github.riki137.notegram"
 
 /** Records which code runs while opening the app, so that it is compiled ahead of time. Sign in on the device first. */
 class ProfileGenerator {

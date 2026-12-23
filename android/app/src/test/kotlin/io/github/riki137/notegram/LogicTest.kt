@@ -1,7 +1,7 @@
-package io.github.riki137.notessimo
+package io.github.riki137.notegram
 
-import io.github.riki137.notessimo.ui.isBigEmoji
-import io.github.riki137.notessimo.ui.trimLink
+import io.github.riki137.notegram.ui.isBigEmoji
+import io.github.riki137.notegram.ui.trimLink
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

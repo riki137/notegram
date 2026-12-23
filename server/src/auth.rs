@@ -106,7 +106,7 @@ fn token(headers: &HeaderMap) -> Option<&str> {
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
-        .find_map(|c| c.trim().strip_prefix("notessimo="))
+        .find_map(|c| c.trim().strip_prefix("notegram="))
 }
 
 impl FromRequestParts<Arc<App>> for User {
@@ -170,7 +170,7 @@ pub struct Device {
 fn cookie(headers: &HeaderMap, value: &str, age: u32) -> String {
     let https = headers.get("x-forwarded-proto").is_some_and(|v| v.as_bytes().starts_with(b"https"));
     let secure = if https { "; Secure" } else { "" };
-    format!("notessimo={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}")
+    format!("notegram={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}")
 }
 
 async fn start_session(app: &Arc<App>, headers: &HeaderMap, user: i64, device: Device) -> Result<Response> {
@@ -208,7 +208,7 @@ pub async fn status(State(app): State<Arc<App>>) -> Result<Json<Value>> {
     let setup = app
         .run(|db| Ok(db.query_row("SELECT NOT EXISTS(SELECT 1 FROM user)", [], |r| r.get::<_, bool>(0))?))
         .await?;
-    Ok(Json(json!({ "app": "notessimo", "version": env!("CARGO_PKG_VERSION"), "needs_setup": setup })))
+    Ok(Json(json!({ "app": "notegram", "version": env!("CARGO_PKG_VERSION"), "needs_setup": setup })))
 }
 
 pub async fn setup(State(app): State<Arc<App>>, headers: HeaderMap, Json(c): Json<Credentials>) -> Result<Response> {
@@ -221,7 +221,7 @@ pub async fn setup(State(app): State<Arc<App>>, headers: HeaderMap, Json(c): Jso
 pub fn first_user(db: &mut rusqlite::Connection, name: &str, hash: &str) -> Result<i64> {
     let tx = db.transaction()?;
     if tx.query_row("SELECT EXISTS(SELECT 1 FROM user)", [], |r| r.get(0))? {
-        return Err(Error::conflict("Notessimo is already set up. Please sign in."));
+        return Err(Error::conflict("Notegram is already set up. Please sign in."));
     }
     let id = create_user(&tx, name, hash, true)?;
     tx.commit()?;

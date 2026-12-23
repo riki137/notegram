@@ -166,8 +166,8 @@ fn env(name: &str) -> Option<String> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let port = env("NOTESSIMO_PORT").unwrap_or_else(|| "8080".into());
-    let dir = PathBuf::from(env("NOTESSIMO_DATA").unwrap_or_else(|| "/data".into()));
+    let port = env("NOTEGRAM_PORT").unwrap_or_else(|| "8080".into());
+    let dir = PathBuf::from(env("NOTEGRAM_DATA").unwrap_or_else(|| "/data".into()));
     let result = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         [] => tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -178,7 +178,7 @@ fn main() {
             .and_then(|rt| rt.block_on(serve(dir, &port))),
         ["health"] => health(&port),
         ["passwd", name] => passwd(dir, name),
-        _ => Err(Error::bad("Usage: notessimo [health | passwd <name>]")),
+        _ => Err(Error::bad("Usage: notegram [health | passwd <name>]")),
     };
     if let Err(e) = result {
         eprintln!("{}", e.1);
@@ -188,7 +188,7 @@ fn main() {
 
 async fn serve(dir: PathBuf, port: &str) -> Result<()> {
     let mut db = db::open(&dir)?;
-    if let (Some(name), Some(password)) = (env("NOTESSIMO_USER"), env("NOTESSIMO_PASSWORD")) {
+    if let (Some(name), Some(password)) = (env("NOTEGRAM_USER"), env("NOTEGRAM_PASSWORD")) {
         if db.query_row("SELECT NOT EXISTS(SELECT 1 FROM user)", [], |r| r.get(0))? {
             auth::first_user(&mut db, &name, &auth::hash_password(&password)?)?;
             println!("Created the account \"{name}\"");
@@ -213,7 +213,7 @@ async fn serve(dir: PathBuf, port: &str) -> Result<()> {
         Ok(l) => l,
         Err(_) => tokio::net::TcpListener::bind(format!("0.0.0.0:{port}")).await?,
     };
-    println!("Notessimo {} is listening on port {port}", env!("CARGO_PKG_VERSION"));
+    println!("Notegram {} is listening on port {port}", env!("CARGO_PKG_VERSION"));
     let listener = listener.tap_io(|tcp| {
         let _ = tcp.set_nodelay(true); // small events must leave immediately
     });

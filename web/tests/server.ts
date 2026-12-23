@@ -5,12 +5,12 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const build = (kind: string) => join(import.meta.dirname, "../../server/target", kind, "notessimo");
+const build = (kind: string) => join(import.meta.dirname, "../../server/target", kind, "notegram");
 const binary = [build("debug"), build("release")].find(existsSync)!;
 
 /** A real server with its own empty database, for one test. */
 export class Server {
-  dir = mkdtempSync(join(tmpdir(), "notessimo-web-"));
+  dir = mkdtempSync(join(tmpdir(), "notegram-web-"));
   port = 0;
   child?: ChildProcess;
   get url() {
@@ -23,7 +23,7 @@ export class Server {
         s.close(() => resolve(port));
       });
     });
-    const env = { ...process.env, NOTESSIMO_DATA: this.dir, NOTESSIMO_PORT: `${this.port}`, NOTESSIMO_USER: "me", NOTESSIMO_PASSWORD: "password1" };
+    const env = { ...process.env, NOTEGRAM_DATA: this.dir, NOTEGRAM_PORT: `${this.port}`, NOTEGRAM_USER: "me", NOTEGRAM_PASSWORD: "password1" };
     this.child = spawn(binary, { env, stdio: "ignore" });
     while (!(await fetch(`${this.url}/api/status`).then((r) => r.ok, () => false))) await new Promise((r) => setTimeout(r, 20));
   }

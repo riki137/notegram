@@ -1,4 +1,4 @@
-package io.github.riki137.notessimo.ui
+package io.github.riki137.notegram.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -38,9 +38,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import io.github.riki137.notessimo.FileInfo
-import io.github.riki137.notessimo.Repo
-import io.github.riki137.notessimo.saveFile
+import io.github.riki137.notegram.FileInfo
+import io.github.riki137.notegram.Repo
+import io.github.riki137.notegram.saveFile
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
 
 @Composable

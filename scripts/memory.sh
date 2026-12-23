@@ -2,7 +2,7 @@
 # Fails if the server needs 10 MB or more with 10 devices connected, or grows during a large upload.
 # Usage: scripts/memory.sh <image> [upload size in MB]
 set -eu
-image=$1 size=${2:-1024} name=notessimo-memory-$$
+image=$1 size=${2:-1024} name=notegram-memory-$$
 tmp=$(mktemp -d)
 trap 'docker rm -fv $name >/dev/null; wait; rm -rf "$tmp"' EXIT
 docker run -d --name $name -p 127.0.0.1::8080 "$image" >/dev/null
