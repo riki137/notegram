@@ -14,3 +14,4 @@ desktop/flatpak/*.flatpak
 desktop/flatpak/build/
 desktop/flatpak/repo/
 .flatpak-builder/
+.kotlin/
