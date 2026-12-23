@@ -79,7 +79,7 @@
   <button class="more" aria-label="Message options" onclick={(e) => { const r = e.currentTarget.getBoundingClientRect(); menu({ clientX: r.left, clientY: r.bottom, target: e.currentTarget }); }}>
     <Icon name="more" size={20} />
   </button>
-  <div class={["bubble", { big, bare: visuals.length && !m.body && !others.length }]}>
+  <div class={["bubble", { big, media: visuals.length, bare: visuals.length && !m.body && !others.length }]}>
     {#if visuals.length}
       <div class={["album", { single: visuals.length === 1 }]}>
         {#each visuals as f, i (f.id)}
@@ -112,17 +112,21 @@
   article { display: flex; justify-content: flex-end; align-items: center; gap: 2px; padding: 2px 12px; }
   .bubble { position: relative; max-width: min(480px, 86%); min-width: 0; padding: 7px 11px; border-radius: 14px 14px 4px 14px; background: var(--note); overflow-wrap: anywhere; }
   .text { white-space: pre-wrap; }
-  .text:not(:first-child) { margin-top: 6px; }
+  .media { overflow: hidden; }
+  /* The picture decides the width and the caption wraps under it. */
+  .media .text { width: 0; min-width: 100%; }
+  .media:not(.bare) .album { margin: -7px -11px 7px; width: calc(100% + 22px); max-width: none; }
   .stamp { float: right; display: inline-flex; align-items: center; gap: 4px; margin: 7px -3px -3px 12px; font-size: 12px; line-height: 16px; color: var(--quiet-on-note); white-space: nowrap; user-select: none; }
   .stamp > span { display: inline-flex; }
+  .file ~ .text > .stamp:only-child { margin-top: 0; }
   .big { background: none; }
   .big .text { font-size: 48px; line-height: 1.15; text-align: right; }
   .big .stamp, .bare .stamp { padding: 1px 7px; border-radius: 10px; background: rgb(28 35 38 / 0.62); color: #fff; }
   .big .stamp { float: none; display: flex; width: fit-content; margin: 2px 0 0 auto; }
   .bare { padding: 0; background: none; }
-  .bare .text { position: absolute; right: 8px; bottom: 7px; margin: 0; pointer-events: none; }
+  .bare .text { width: auto; min-width: 0; position: absolute; right: 8px; bottom: 7px; margin: 0; pointer-events: none; }
   .bare .stamp { margin: 0; }
-  .album { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; width: 400px; max-width: 100%; border-radius: 10px; overflow: hidden; }
+  .album { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; width: 400px; max-width: 100%; overflow: hidden; }
   .album.single { display: block; width: auto; }
   .bare .album { border-radius: 14px 14px 4px 14px; }
   code, pre { font: 14px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: var(--note-code); border-radius: 5px; }

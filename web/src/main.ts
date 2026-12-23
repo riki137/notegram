@@ -7,6 +7,7 @@ import App from "./ui/App.svelte";
 store.boot();
 mount(App, { target: document.getElementById("app")! });
 performance.mark("first-render");
+if (isDesktop) requestAnimationFrame(() => (window as any).__TAURI__.core.invoke("ready"));
 
 // iOS slides the page up under the keyboard instead of resizing it. Follow the visible part.
 const view = window.visualViewport;

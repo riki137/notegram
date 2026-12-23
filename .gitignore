@@ -7,5 +7,5 @@ data/
 local.properties
 .gradle/
 android/**/build/
-desktop/src-tauri/gen/
+desktop/gen/
 test-results/

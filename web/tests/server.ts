@@ -28,8 +28,11 @@ export class Server {
     while (!(await fetch(`${this.url}/api/status`).then((r) => r.ok, () => false))) await new Promise((r) => setTimeout(r, 20));
   }
   async stop() {
-    const gone = new Promise((r) => this.child?.once("exit", r));
-    this.child?.kill("SIGKILL");
+    const { child } = this;
+    this.child = undefined;
+    if (!child) return;
+    const gone = new Promise((r) => child.once("exit", r));
+    child.kill("SIGKILL");
     await gone;
   }
   /** Another device, signed in. */
@@ -44,7 +47,7 @@ export class Server {
     return page;
   }
   /** Adds messages without a browser. */
-  async seed(count: number, body = (i: number) => `message ${i}`) {
+  async seed(count: number, body = (i: number) => `message ${i}.`) {
     const json = { "Content-Type": "application/json" };
     const login = await fetch(`${this.url}/api/login`, { method: "POST", headers: json, body: JSON.stringify({ name: "me", password: "password1", native: true }) });
     const { token } = await login.json();

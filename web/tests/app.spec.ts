@@ -138,9 +138,9 @@ test("edit on one device while the other edits too", async ({ server, browser })
 });
 
 test("opens with the latest messages before anything is loaded", async ({ server, browser, browserName }) => {
-  await server.seed(350, (i) => `message ${i} ${"words ".repeat(i % 40)}`);
+  await server.seed(350, (i) => `message ${i}. ${"words ".repeat(i % 40)}`);
   const page = await server.device(browser);
-  await expect(page.getByText("message 349")).toBeVisible();
+  await expect(page.getByText("message 349.")).toBeVisible();
   await page.waitForTimeout(600);
   if (browserName === "chromium") {
     await page.evaluate(() => navigator.serviceWorker.ready);
@@ -149,7 +149,7 @@ test("opens with the latest messages before anything is loaded", async ({ server
   const times: number[] = [];
   for (let i = 0; i < 5; i++) {
     await page.reload();
-    await expect(page.getByText("message 349")).toBeInViewport();
+    await expect(page.getByText("message 349.")).toBeInViewport();
     times.push(await page.evaluate(() => performance.getEntriesByName("first-render")[0].startTime));
   }
   console.log(`messages rendered after ${times.map(Math.round).join(", ")} ms`);
@@ -159,17 +159,17 @@ test("opens with the latest messages before anything is loaded", async ({ server
   const list = page.locator(".scroller");
   await expect(async () => {
     await list.evaluate((l) => l.scrollTo(0, -l.scrollHeight));
-    await expect(page.getByText("message 0", { exact: true })).toBeAttached({ timeout: 100 });
+    await expect(page.getByText("message 0.")).toBeAttached({ timeout: 100 });
   }).toPass();
 });
 
 test("a new note doesn't move what you are reading", async ({ server, browser }) => {
   await server.seed(80);
   const [a, b] = [await server.device(browser), await server.device(browser)];
-  await expect(a.getByText("message 79")).toBeVisible();
+  await expect(a.getByText("message 79.")).toBeVisible();
   await a.locator(".scroller").evaluate((l) => (l.scrollTop = -1200));
   await a.waitForTimeout(100);
-  const top = () => a.getByText("message 50", { exact: true }).evaluate((e) => Math.round(e.getBoundingClientRect().top));
+  const top = () => a.getByText("message 50.").evaluate((e) => Math.round(e.getBoundingClientRect().top));
   const before = await top();
   await write(b, "new\nwith\nlines");
   await expect(bubbles(a)).toHaveCount(81);

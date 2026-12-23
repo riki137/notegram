@@ -7,13 +7,14 @@
   import { ui } from "../lib/ui.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
 
-  let { message: m, file, x, y }: { message: Message; file?: FileInfo; x: number; y: number } = $props();
-
-  const target = $derived(file ?? (m.files.length === 1 ? m.files[0] : undefined));
-  const sent = $derived(!store.pending(m.id));
-  const link = $derived(/https?:\/\/[^\s<>"]+/.exec(m.body)?.[0]);
+  let { message, file, x, y }: { message: Message; file?: FileInfo; x: number; y: number } = $props();
 
   const items = $derived.by(() => {
+    // Constants, because the actions run after the menu has closed and its props are gone.
+    const m = message;
+    const target = file ?? (m.files.length === 1 ? m.files[0] : undefined);
+    const sent = !store.pending(m.id);
+    const link = /https?:\/\/[^\s<>"]+/.exec(m.body)?.[0];
     const list: [IconName, string, () => unknown, boolean?][] = [];
     if (m.body) list.push(["copy", "Copy text", async () => (await copy(m.body), ui.say("Copied"))]);
     if (link && link !== m.body) list.push(["copy", "Copy link", async () => (await copy(link), ui.say("Copied"))]);
