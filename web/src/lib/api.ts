@@ -7,6 +7,14 @@ interface Server {
   media_key: string;
 }
 
+/** Someone who types a bare address means https, except where a certificate is unlikely: on their own network. */
+export function withScheme(address: string): string {
+  const a = address.trim().replace(/\/+$/, "");
+  if (/^https?:\/\//i.test(a)) return a;
+  const local = /^(\[.*\]|\d+(\.\d+){3}|[^.:/]+|.*\.(local|lan|home|internal|localhost|home\.arpa))(:\d+)?$/i;
+  return (local.test(a) ? "http://" : "https://") + a;
+}
+
 export let server: Server = JSON.parse(localStorage.getItem("server") ?? '{"url":"","token":"","media_key":""}');
 
 export function setServer(s: Server) {
