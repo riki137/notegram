@@ -21,7 +21,8 @@
   let password = $state("");
 
   const origin = server.url || location.origin;
-  const local = /^https?:\/\/(localhost|127\.|\[::1\])/.test(origin);
+  const at = new URL(origin);
+  const local = /^(localhost|127\..*|\[::1\]|0\.0\.0\.0)$/.test(at.hostname);
 
   async function run(f: () => Promise<unknown>) {
     error = "";
@@ -81,14 +82,21 @@
 
     <section>
       <h2>Add your phone</h2>
-      {#if qr}
+      {#if local}
+        <p>You are using Notegram at <span class="address">{at.host}</span>, which only works on this computer. Open it at an address your phone can reach, and the code to scan will be here. For example:</p>
+        <dl>
+          <dt>On your Wi-Fi, with this computer's IP address</dt>
+          <dd>http://192.168.1.20{at.port && `:${at.port}`}</dd>
+          <dt>From anywhere, with your own domain</dt>
+          <dd>https://notes.example.com</dd>
+        </dl>
+      {:else if qr}
         <div class="qr">{@html qr}</div>
         <p>Scan it with the phone's camera. The code works once, for 5 minutes.</p>
       {:else}
         <p>Sign in on another device by scanning a code instead of typing the address and password.</p>
         <button class="primary" onclick={pair}>Show code</button>
       {/if}
-      {#if local}<p class="error">You opened Notegram as {origin}, which only works on this computer. Open it by the address your phone can reach, then show the code.</p>{/if}
     </section>
 
     <section>
@@ -153,6 +161,11 @@
   label { width: 100%; display: grid; gap: 4px; font-size: 14px; }
   .qr { width: 220px; border-radius: 10px; overflow: hidden; background: #fff; }
   .qr :global(svg) { display: block; }
+  .address { color: var(--ink); }
+  dl { width: 100%; margin: 0; padding: 12px 14px; box-sizing: border-box; border-radius: 10px; background: var(--field); }
+  dt { font-size: 13px; color: var(--quiet); }
+  dd { margin: 2px 0 0; font-size: 15px; overflow-wrap: anywhere; }
+  dd + dt { margin-top: 10px; }
   .error, .danger { color: var(--danger); }
   @media (max-width: 520px) {
     dialog { width: 100%; height: 100%; max-height: none; border-radius: 0; }
