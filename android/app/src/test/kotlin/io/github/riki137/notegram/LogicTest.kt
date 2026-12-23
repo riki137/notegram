@@ -61,4 +61,11 @@ class LogicTest {
         for (s in listOf("👍", "❤️ 🎉", "👨‍👩‍👧", "🇸🇰")) assertTrue(s, isBigEmoji(s))
         for (s in listOf("", "ok 👍", "1", "👍👍👍👍", "…", "->")) assertFalse(s, isBigEmoji(s))
     }
+
+    @Test
+    fun bareAddresses() {
+        for (a in listOf("192.168.1.20:8080", "nas", "nas:8080", "nas.local:8080", "[fd00::1]:8080", "notes.home.arpa")) assertEquals("http://$a", withScheme("$a/"))
+        for (a in listOf("notes.example.com", "notes.example.com:8443", "example.com/local", "192.168.1.20.example.com")) assertEquals("https://$a", withScheme(" $a"))
+        for (a in listOf("http://notes.example.com", "HTTPS://nas")) assertEquals(a, withScheme(a))
+    }
 }

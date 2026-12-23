@@ -101,3 +101,12 @@ suspend fun <T> Call.run(read: (Response) -> T): T = coroutineScope {
         hangUp.cancel()
     }
 }
+
+private val scheme = Regex("^https?://.*", RegexOption.IGNORE_CASE)
+private val local = Regex("""^(\[.*]|\d+(\.\d+){3}|[^.:/]+|.*\.(local|lan|home|internal|localhost|home\.arpa))(:\d+)?$""", RegexOption.IGNORE_CASE)
+
+/** Someone who types a bare address means https, except where a certificate is unlikely: on their own network. */
+fun withScheme(address: String): String {
+    val a = address.trim().trimEnd('/')
+    return if (scheme.matches(a)) a else if (local.matches(a)) "http://$a" else "https://$a"
+}

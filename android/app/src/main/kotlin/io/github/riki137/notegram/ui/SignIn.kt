@@ -54,6 +54,7 @@ import io.github.riki137.notegram.Repo
 import io.github.riki137.notegram.Session
 import io.github.riki137.notegram.Status
 import io.github.riki137.notegram.obj
+import io.github.riki137.notegram.withScheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -105,7 +106,7 @@ fun SignIn(link: PairLink?, dismiss: () -> Unit, done: () -> Unit) {
     }
 
     fun check() = run {
-        val address = url.trim().trimEnd('/').let { if (Regex("^https?://.*", RegexOption.IGNORE_CASE).matches(it)) it else "https://$it" }
+        val address = withScheme(url)
         useServer(address)
         url = address
         val s = Repo.api.call<Status>("GET", "/api/status")

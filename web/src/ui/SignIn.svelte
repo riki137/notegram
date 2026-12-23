@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, ApiError, deviceName, isDesktop, server, setServer } from "../lib/api";
+  import { api, ApiError, deviceName, isDesktop, server, setServer, withScheme } from "../lib/api";
   import type { Me } from "../lib/types";
 
   let { done }: { done: (me: Me) => void } = $props();
@@ -47,8 +47,7 @@
     e.preventDefault();
     void run(async () => {
       if (!known) {
-        const address = url.trim().replace(/\/+$/, "");
-        setServer({ url: /^https?:\/\//.test(address) ? address : `https://${address}`, token: "", media_key: "" });
+        setServer({ url: withScheme(url), token: "", media_key: "" });
         url = server.url;
         return check();
       }
