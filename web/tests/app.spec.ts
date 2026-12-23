@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { networkInterfaces } from "node:os";
 import { test } from "./server";
 
 const note = (p: Page) => p.getByLabel("Note", { exact: true });
@@ -184,6 +185,13 @@ test("a new note doesn't move what you are reading", async ({ server, browser })
 });
 
 test("a code from Settings signs in another device once", async ({ server, browser }) => {
+  const local = await server.device(browser);
+  await local.getByRole("button", { name: "Settings" }).click();
+  await expect(local.getByText("only works on this computer")).toBeVisible();
+  await expect(local.getByRole("button", { name: "Show code" })).toHaveCount(0);
+
+  // A phone can't open localhost, so there is only a code at an address on the network.
+  server.host = Object.values(networkInterfaces()).flat().find((i) => i!.family === "IPv4" && !i!.internal)!.address;
   const page = await server.device(browser);
   await page.getByRole("button", { name: "Settings" }).click();
   const [res] = await Promise.all([page.waitForResponse("**/api/pair"), page.getByRole("button", { name: "Show code" }).click()]);

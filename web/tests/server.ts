@@ -11,10 +11,11 @@ const binary = [build("debug"), build("release")].find(existsSync)!;
 /** A real server with its own empty database, for one test. */
 export class Server {
   dir = mkdtempSync(join(tmpdir(), "notegram-web-"));
+  host = "localhost";
   port = 0;
   child?: ChildProcess;
   get url() {
-    return `http://localhost:${this.port}`;
+    return `http://${this.host}:${this.port}`;
   }
   async start() {
     this.port ||= await new Promise<number>((resolve) => {
