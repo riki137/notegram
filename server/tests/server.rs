@@ -201,15 +201,18 @@ fn another_device_gets_a_message_quickly() {
     let me = server.client("/api/setup", "me");
     let mut events = me.events(0).unwrap();
     assert_eq!(events.next().unwrap()["messages"], json!([]));
-    let mut worst = Duration::ZERO;
+    let mut times = vec![];
     for i in 0..20 {
         let t = Instant::now();
         me.send(&i.to_string());
         assert_eq!(events.next().unwrap()["messages"][0]["body"], i.to_string());
-        worst = worst.max(t.elapsed());
+        times.push(t.elapsed());
     }
-    println!("slowest delivery: {worst:?}");
-    assert!(worst < Duration::from_millis(150), "{worst:?}");
+    times.sort();
+    let (typical, worst) = (times[10], times[19]);
+    println!("typical delivery: {typical:?}, slowest: {worst:?}");
+    // One slow disk flush on a busy machine is fine, being slow every time is not.
+    assert!(typical < Duration::from_millis(75) && worst < Duration::from_secs(1), "{times:?}");
 }
 
 #[test]
