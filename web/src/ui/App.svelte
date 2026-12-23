@@ -1,0 +1,50 @@
+<script lang="ts">
+  import { api } from "../lib/api";
+  import { store } from "../lib/store.svelte";
+  import { setSignedOutHandler, start, stop } from "../lib/sync";
+  import type { Me } from "../lib/types";
+  import { ui } from "../lib/ui.svelte";
+  import Main from "./Main.svelte";
+  import SignIn from "./SignIn.svelte";
+
+  let signIn = $state(!store.me);
+
+  async function boot() {
+    if (!store.me) return;
+    await store.load();
+    void start(store.me);
+    // Renews the cookie and picks up a changed name. Not needed to show anything.
+    void api<Me>("GET", "/api/me").then((me) => (store.me = me), () => {});
+  }
+  void boot();
+
+  setSignedOutHandler(() => {
+    // Local data stays until someone signs in, so unsent messages survive an expired session.
+    signIn = true;
+    ui.say("Please sign in again");
+  });
+
+  async function signedIn(me: Me) {
+    // Another account must never see, or send, what the previous one left on this device.
+    if (store.me && store.me.id !== me.id) await stop();
+    signIn = false;
+    store.me = me;
+    await store.load();
+    await start(me);
+    store.snapshot();
+  }
+</script>
+
+{#if signIn}
+  <SignIn done={signedIn} />
+{:else}
+  <Main signedOut={() => (signIn = true)} />
+{/if}
+{#if ui.toast}<div class="toast" role="status">{ui.toast}</div>{/if}
+
+<style>
+  .toast {
+    position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); translate: -50% 0; z-index: 30;
+    max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 10px; background: #1c2326; color: #fff; font-size: 15px;
+  }
+</style>
