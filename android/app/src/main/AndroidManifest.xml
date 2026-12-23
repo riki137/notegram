@@ -11,7 +11,7 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/no_backup"
         android:icon="@mipmap/icon"
-        android:label="Notessimo"
+        android:label="Notegram"
         android:supportsRtl="true"
         android:theme="@style/App"
         android:usesCleartextTraffic="true">
@@ -35,7 +35,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="notessimo" android:host="pair" />
+                <data android:scheme="notegram" android:host="pair" />
             </intent-filter>
         </activity>
         <provider

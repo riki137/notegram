@@ -1,4 +1,4 @@
-package io.github.riki137.notessimo
+package io.github.riki137.notegram
 
 import android.content.Intent
 import android.net.Uri
@@ -11,11 +11,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
-import io.github.riki137.notessimo.ui.Main
-import io.github.riki137.notessimo.ui.PairLink
-import io.github.riki137.notessimo.ui.SignIn
-import io.github.riki137.notessimo.ui.Theme
-import io.github.riki137.notessimo.ui.Ui
+import io.github.riki137.notegram.ui.Main
+import io.github.riki137.notegram.ui.PairLink
+import io.github.riki137.notegram.ui.SignIn
+import io.github.riki137.notegram.ui.Theme
+import io.github.riki137.notegram.ui.Ui
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {

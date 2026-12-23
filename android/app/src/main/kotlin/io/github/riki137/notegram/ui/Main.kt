@@ -1,4 +1,4 @@
-package io.github.riki137.notessimo.ui
+package io.github.riki137.notegram.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -62,13 +62,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.riki137.notessimo.ApiException
-import io.github.riki137.notessimo.FileInfo
-import io.github.riki137.notessimo.Message
-import io.github.riki137.notessimo.Kind
-import io.github.riki137.notessimo.Repo
-import io.github.riki137.notessimo.openFile
-import io.github.riki137.notessimo.overlay
+import io.github.riki137.notegram.ApiException
+import io.github.riki137.notegram.FileInfo
+import io.github.riki137.notegram.Message
+import io.github.riki137.notegram.Kind
+import io.github.riki137.notegram.Repo
+import io.github.riki137.notegram.openFile
+import io.github.riki137.notegram.overlay
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -199,7 +199,7 @@ fun Main(ui: Ui) {
                 SearchField(query, Modifier.weight(1f))
             } else {
                 Box(Modifier.padding(start = 10.dp)) { Logo(30.dp) }
-                Title("Notessimo", Modifier.padding(start = 10.dp))
+                Title("Notegram", Modifier.padding(start = 10.dp))
                 Box(Modifier.weight(1f).padding(start = 10.dp)) { if (!online) Connecting() }
                 IconButton({ searching = true }) { Icon(Icons.search.value, "Search") }
                 IconButton({ ui.settings = true }) { Icon(Icons.settings.value, "Settings") }

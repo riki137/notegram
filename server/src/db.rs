@@ -8,7 +8,7 @@ use std::{
 
 pub fn open(dir: &Path) -> Result<Connection> {
     std::fs::create_dir_all(dir.join("files"))?;
-    let db = Connection::open(dir.join("notessimo.db"))?;
+    let db = Connection::open(dir.join("notegram.db"))?;
     // synchronous=FULL: once a client is told "saved" it drops its own copy from the outbox,
     // so the write has to survive a power cut. cache_size and mmap keep memory small.
     db.execute_batch(

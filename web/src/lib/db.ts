@@ -6,7 +6,7 @@ import type { Message, Op } from "./types";
  */
 const opened: Promise<IDBDatabase | null> = new Promise((resolve) => {
   try {
-    const req = indexedDB.open("notessimo", 1);
+    const req = indexedDB.open("notegram", 1);
     req.onupgradeneeded = () => {
       const db = req.result;
       db.createObjectStore("messages", { keyPath: "id" }).createIndex("created_at", "created_at");

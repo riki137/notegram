@@ -1,4 +1,4 @@
-package io.github.riki137.notessimo.ui
+package io.github.riki137.notegram.ui
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
@@ -60,13 +60,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import io.github.riki137.notessimo.FileInfo
-import io.github.riki137.notessimo.Message
-import io.github.riki137.notessimo.Op
-import io.github.riki137.notessimo.Repo
-import io.github.riki137.notessimo.blur
-import io.github.riki137.notessimo.formatDuration
-import io.github.riki137.notessimo.formatSize
+import io.github.riki137.notegram.FileInfo
+import io.github.riki137.notegram.Message
+import io.github.riki137.notegram.Op
+import io.github.riki137.notegram.Repo
+import io.github.riki137.notegram.blur
+import io.github.riki137.notegram.formatDuration
+import io.github.riki137.notegram.formatSize
 import java.util.Date
 import kotlin.math.ceil
 import kotlin.math.max

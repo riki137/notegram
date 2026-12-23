@@ -40,13 +40,13 @@ jobs:
       IMAGE: ghcr.io/${{ github.repository }}:${{ github.ref_name }}-${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v7
-      - run: docker build -t notessimo .
+      - run: docker build -t notegram .
       - name: Memory use stays under 10 MB
-        run: scripts/memory.sh notessimo 512
+        run: scripts/memory.sh notegram 512
       - if: startsWith(github.ref, 'refs/tags/v')
         run: |
           echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker tag notessimo "$IMAGE"
+          docker tag notegram "$IMAGE"
           docker push "$IMAGE"
 
   desktop:
@@ -78,13 +78,13 @@ jobs:
         working-directory: desktop
       - name: It opens
         run: |
-          app=desktop/target/${{ matrix.out }}/notessimo
+          app=desktop/target/${{ matrix.out }}/notegram
           for _ in 1 2 3; do
-            NOTESSIMO_TIMING=1 ${{ runner.os == 'Linux' && 'xvfb-run -a dbus-run-session' || '' }} "$app" > opened.txt 2>&1 &
+            NOTEGRAM_TIMING=1 ${{ runner.os == 'Linux' && 'xvfb-run -a dbus-run-session' || '' }} "$app" > opened.txt 2>&1 &
             for _ in $(seq 60); do grep -q 'on screen' opened.txt && break; sleep 0.5; done
             cat opened.txt
             grep -q 'on screen' opened.txt
-            ${{ runner.os == 'Windows' && 'taskkill //F //IM notessimo.exe' || 'pkill -x notessimo' }}
+            ${{ runner.os == 'Windows' && 'taskkill //F //IM notegram.exe' || 'pkill -x notegram' }}
             sleep 1
           done
       - uses: actions/upload-artifact@v7
@@ -108,13 +108,13 @@ jobs:
           sudo apt-get update && sudo apt-get install -y flatpak flatpak-builder xvfb
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
       - run: |
-          cp ../../linux/deb/*.deb notessimo.deb
-          flatpak-builder --user --install --install-deps-from=flathub --repo=repo build io.github.riki137.notessimo.yml
-          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo repo "Notessimo_$(node -p 'require("../../web/package.json").version')_x86_64.flatpak" io.github.riki137.notessimo
+          cp ../../linux/deb/*.deb notegram.deb
+          flatpak-builder --user --install --install-deps-from=flathub --repo=repo build io.github.riki137.notegram.yml
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo repo "Notegram_$(node -p 'require("../../web/package.json").version')_x86_64.flatpak" io.github.riki137.notegram
         working-directory: desktop/flatpak
       - name: It opens
         run: |
-          xvfb-run -a dbus-run-session flatpak run --env=NOTESSIMO_TIMING=1 io.github.riki137.notessimo > opened.txt 2>&1 &
+          xvfb-run -a dbus-run-session flatpak run --env=NOTEGRAM_TIMING=1 io.github.riki137.notegram > opened.txt 2>&1 &
           for _ in $(seq 60); do grep -q 'on screen' opened.txt && break; sleep 0.5; done
           cat opened.txt
           grep -q 'on screen' opened.txt
@@ -135,11 +135,11 @@ jobs:
         run: |
           [ -n "$KEYSTORE" ] || { echo "No key, this build is for testing only"; exit 0; }
           echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
-          echo "NOTESSIMO_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-          echo "NOTESSIMO_KEYSTORE_PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
+          echo "NOTEGRAM_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          echo "NOTEGRAM_KEYSTORE_PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
       - run: ./gradlew :app:testDebugUnitTest :app:assembleRelease
         working-directory: android
-      - run: mv android/app/build/outputs/apk/release/app-release.apk "Notessimo_$(node -p 'require("./web/package.json").version').apk"
+      - run: mv android/app/build/outputs/apk/release/app-release.apk "Notegram_$(node -p 'require("./web/package.json").version').apk"
       - uses: actions/upload-artifact@v7
         with: { name: android, path: "*.apk", if-no-files-found: error }
 

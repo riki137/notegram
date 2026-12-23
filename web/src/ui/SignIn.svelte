@@ -35,7 +35,7 @@
 
   const check = async () => {
     const s = await api("GET", "/api/status");
-    if (s.app !== "notessimo") throw new ApiError(0, "There is no Notessimo server at this address.");
+    if (s.app !== "notegram") throw new ApiError(0, "There is no Notegram server at this address.");
     setup = s.needs_setup;
     known = true;
   };
@@ -63,11 +63,11 @@
 <main>
   <form onsubmit={submit}>
     <img src="/icon.svg" alt="" width="72" height="72" />
-    <h1>{setup ? "Create your account" : "Notessimo"}</h1>
+    <h1>{setup ? "Create your account" : "Notegram"}</h1>
     {#if code}
       <p>Sign in on this device?</p>
       {#if android}
-        <a class="primary" href="intent://pair?server={encodeURIComponent(location.origin)}&code={code}#Intent;scheme=notessimo;package=io.github.riki137.notessimo;end">Open the Android app</a>
+        <a class="primary" href="intent://pair?server={encodeURIComponent(location.origin)}&code={code}#Intent;scheme=notegram;package=io.github.riki137.notegram;end">Open the Android app</a>
         <button class="secondary" type="button" onclick={claim} disabled={busy}>Use it in this browser</button>
       {:else}
         <button class="primary" type="button" onclick={claim} disabled={busy}>Sign in</button>

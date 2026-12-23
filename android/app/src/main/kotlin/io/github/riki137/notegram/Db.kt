@@ -1,4 +1,4 @@
-package io.github.riki137.notessimo
+package io.github.riki137.notegram
 
 import android.content.ContentValues
 import android.content.Context
@@ -6,7 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** This device's copy of everything. Rows hold the message as JSON next to the columns that are searched by. */
-class Db(context: Context) : SQLiteOpenHelper(context, "notessimo.db", null, 1) {
+class Db(context: Context) : SQLiteOpenHelper(context, "notegram.db", null, 1) {
     init {
         setWriteAheadLoggingEnabled(true)
     }

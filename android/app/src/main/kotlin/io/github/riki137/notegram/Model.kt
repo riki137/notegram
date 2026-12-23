@@ -1,4 +1,4 @@
-package io.github.riki137.notessimo
+package io.github.riki137.notegram
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json

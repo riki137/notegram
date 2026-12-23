@@ -1,4 +1,4 @@
-package io.github.riki137.notessimo.ui
+package io.github.riki137.notegram.ui
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -62,10 +62,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import coil3.compose.AsyncImage
-import io.github.riki137.notessimo.FileInfo
-import io.github.riki137.notessimo.Repo
-import io.github.riki137.notessimo.blur
-import io.github.riki137.notessimo.formatSize
+import io.github.riki137.notegram.FileInfo
+import io.github.riki137.notegram.Repo
+import io.github.riki137.notegram.blur
+import io.github.riki137.notegram.formatSize
 import java.io.File
 
 @Composable

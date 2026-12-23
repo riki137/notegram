@@ -1,7 +1,7 @@
 services:
-  notessimo:
-    image: ghcr.io/riki137/notessimo:latest
-    container_name: notessimo
+  notegram:
+    image: ghcr.io/riki137/notegram:latest
+    container_name: notegram
     restart: unless-stopped
     ports:
       - "8080:8080"
@@ -9,8 +9,8 @@ services:
       - data:/data
     # Optional: create the first account here instead of on the welcome screen.
     # environment:
-    #   NOTESSIMO_USER: me
-    #   NOTESSIMO_PASSWORD: at-least-8-characters
+    #   NOTEGRAM_USER: me
+    #   NOTEGRAM_PASSWORD: at-least-8-characters
 
 volumes:
   data:

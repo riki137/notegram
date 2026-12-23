@@ -13,15 +13,15 @@ COPY server ./
 COPY --from=web /web/dist /src/web/dist
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/server/target \
-    cargo build --release --locked && cp target/release/notessimo /notessimo && mkdir /empty
+    cargo build --release --locked && cp target/release/notegram /notegram && mkdir /empty
 
 FROM scratch
-LABEL org.opencontainers.image.source=https://github.com/riki137/notessimo
+LABEL org.opencontainers.image.source=https://github.com/riki137/notegram
 LABEL org.opencontainers.image.licenses=GPL-3.0-only
-COPY --from=server /notessimo /notessimo
+COPY --from=server /notegram /notegram
 COPY --from=server --chown=1000:1000 /empty /data
 USER 1000:1000
 VOLUME /data
 EXPOSE 8080
-HEALTHCHECK --interval=60s --timeout=5s --start-period=5s CMD ["/notessimo", "health"]
-ENTRYPOINT ["/notessimo"]
+HEALTHCHECK --interval=60s --timeout=5s --start-period=5s CMD ["/notegram", "health"]
+ENTRYPOINT ["/notegram"]

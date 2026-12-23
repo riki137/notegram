@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Notessimo",
+  "productName": "Notegram",
   "version": "../web/package.json",
-  "identifier": "io.github.riki137.notessimo",
+  "identifier": "io.github.riki137.notegram",
   "build": {
     "frontendDist": "../web/dist",
     "beforeBuildCommand": "npm --prefix ../web run build"
@@ -21,7 +21,7 @@
     "license": "GPL-3.0-only",
     "licenseFile": "../LICENSE",
     "publisher": "riki137",
-    "homepage": "https://github.com/riki137/notessimo",
+    "homepage": "https://github.com/riki137/notegram",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "windows": { "nsis": { "installMode": "currentUser" } },
     "macOS": { "minimumSystemVersion": "13.3", "signingIdentity": "-" },

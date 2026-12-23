@@ -88,7 +88,7 @@
         <p>Sign in on another device by scanning a code instead of typing the address and password.</p>
         <button class="primary" onclick={pair}>Show code</button>
       {/if}
-      {#if local}<p class="error">You opened Notessimo as {origin}, which only works on this computer. Open it by the address your phone can reach, then show the code.</p>{/if}
+      {#if local}<p class="error">You opened Notegram as {origin}, which only works on this computer. Open it by the address your phone can reach, then show the code.</p>{/if}
     </section>
 
     <section>

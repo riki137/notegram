@@ -1,4 +1,4 @@
-package io.github.riki137.notessimo.ui
+package io.github.riki137.notegram.ui
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -47,13 +47,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.riki137.notessimo.ApiException
-import io.github.riki137.notessimo.Login
-import io.github.riki137.notessimo.R
-import io.github.riki137.notessimo.Repo
-import io.github.riki137.notessimo.Session
-import io.github.riki137.notessimo.Status
-import io.github.riki137.notessimo.obj
+import io.github.riki137.notegram.ApiException
+import io.github.riki137.notegram.Login
+import io.github.riki137.notegram.R
+import io.github.riki137.notegram.Repo
+import io.github.riki137.notegram.Session
+import io.github.riki137.notegram.Status
+import io.github.riki137.notegram.obj
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -109,7 +109,7 @@ fun SignIn(link: PairLink?, dismiss: () -> Unit, done: () -> Unit) {
         useServer(address)
         url = address
         val s = Repo.api.call<Status>("GET", "/api/status")
-        if (s.app != "notessimo") throw ApiException(0, "There is no Notessimo server at this address.")
+        if (s.app != "notegram") throw ApiException(0, "There is no Notegram server at this address.")
         setup = s.needs_setup
         known = true
     }
@@ -122,7 +122,7 @@ fun SignIn(link: PairLink?, dismiss: () -> Unit, done: () -> Unit) {
     Box(Modifier.fillMaxSize().background(c.bar).safeDrawingPadding().verticalScroll(rememberScrollState()), Alignment.Center) {
         Column(Modifier.widthIn(max = 380.dp).fillMaxWidth().padding(24.dp), Arrangement.spacedBy(16.dp)) {
             Logo(72.dp)
-            Text(if (setup) "Create your account" else "Notessimo", color = c.ink, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (setup) "Create your account" else "Notegram", color = c.ink, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
             when {
                 link != null -> {
                     Text("Sign in to ${link.server} on this phone?", color = c.quiet)

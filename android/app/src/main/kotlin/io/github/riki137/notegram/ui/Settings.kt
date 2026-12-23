@@ -1,4 +1,4 @@
-package io.github.riki137.notessimo.ui
+package io.github.riki137.notegram.ui
 
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
@@ -43,10 +43,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.riki137.notessimo.Device
-import io.github.riki137.notessimo.Me
-import io.github.riki137.notessimo.Repo
-import io.github.riki137.notessimo.obj
+import io.github.riki137.notegram.Device
+import io.github.riki137.notegram.Me
+import io.github.riki137.notegram.Repo
+import io.github.riki137.notegram.obj
 import io.nayuki.qrcodegen.QrCode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch

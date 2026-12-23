@@ -1,0 +1,27 @@
+# Repackages the .deb: put it next to this file as notegram.deb, then run flatpak-builder.
+id: io.github.riki137.notegram
+runtime: org.gnome.Platform
+runtime-version: "51"
+sdk: org.gnome.Sdk
+command: notegram
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --filesystem=xdg-download
+  - --talk-name=org.freedesktop.FileManager1
+modules:
+  - name: notegram
+    buildsystem: simple
+    build-commands:
+      - ar -x notegram.deb && tar -xf data.tar.*
+      - install -Dm755 usr/bin/notegram /app/bin/notegram
+      - install -Dm644 usr/share/applications/Notegram.desktop /app/share/applications/$FLATPAK_ID.desktop
+      - sed -i "s/^Icon=.*/Icon=$FLATPAK_ID/" /app/share/applications/$FLATPAK_ID.desktop
+      - for s in 32x32 128x128; do install -Dm644 usr/share/icons/hicolor/$s/apps/notegram.png /app/share/icons/hicolor/$s/apps/$FLATPAK_ID.png; done
+    sources:
+      - type: file
+        path: notegram.deb

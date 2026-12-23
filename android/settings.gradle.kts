@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "Notessimo"
+rootProject.name = "Notegram"
 include(":app", ":baselineprofile")

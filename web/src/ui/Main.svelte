@@ -149,7 +149,7 @@
       <button class="icon-button" aria-label="Close search" onclick={closeSearch}><Icon name="back" /></button>
       <input class="field" type="search" placeholder="Search messages and files" bind:value={query} {@attach focus} />
     {:else}
-      <h1 class="brand"><img src="/icon.svg" alt="" width="30" height="30" />Notessimo{#if !store.online}<small role="status">{navigator.onLine ? "Connecting…" : "Offline"}</small>{/if}</h1>
+      <h1 class="brand"><img src="/icon.svg" alt="" width="30" height="30" />Notegram{#if !store.online}<small role="status">{navigator.onLine ? "Connecting…" : "Offline"}</small>{/if}</h1>
       <button class="icon-button" aria-label="Search" onclick={() => (searching = true)}><Icon name="search" /></button>
       <button class="icon-button" aria-label="Settings" onclick={() => (ui.settings = true)}><Icon name="settings" /></button>
     {/if}

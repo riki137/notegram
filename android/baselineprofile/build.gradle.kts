@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "io.github.riki137.notessimo.baselineprofile"
+    namespace = "io.github.riki137.notegram.baselineprofile"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
         minSdk = 29

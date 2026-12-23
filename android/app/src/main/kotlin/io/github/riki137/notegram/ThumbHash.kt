@@ -1,4 +1,4 @@
-package io.github.riki137.notessimo
+package io.github.riki137.notegram
 
 import kotlin.math.PI
 import kotlin.math.abs

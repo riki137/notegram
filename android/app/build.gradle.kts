@@ -10,11 +10,11 @@ val version = Regex(""""version": "(\d+)\.(\d+)\.(\d+)"""").find(providers.fileC
 val (major, minor, patch) = version.destructured
 
 android {
-    namespace = "io.github.riki137.notessimo"
+    namespace = "io.github.riki137.notegram"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
-        applicationId = "io.github.riki137.notessimo"
+        applicationId = "io.github.riki137.notegram"
         minSdk = 29
         targetSdk = 36
         versionCode = major.toInt() * 10000 + minor.toInt() * 100 + patch.toInt()
@@ -22,12 +22,12 @@ android {
     }
     signingConfigs {
         // The release key comes from the environment (GitHub secrets). Without it, the build is signed for testing only.
-        System.getenv("NOTESSIMO_KEYSTORE")?.let { path ->
+        System.getenv("NOTEGRAM_KEYSTORE")?.let { path ->
             create("release") {
                 storeFile = file(path)
-                storePassword = System.getenv("NOTESSIMO_KEYSTORE_PASSWORD")
-                keyAlias = "notessimo"
-                keyPassword = System.getenv("NOTESSIMO_KEYSTORE_PASSWORD")
+                storePassword = System.getenv("NOTEGRAM_KEYSTORE_PASSWORD")
+                keyAlias = "notegram"
+                keyPassword = System.getenv("NOTEGRAM_KEYSTORE_PASSWORD")
             }
         }
     }
