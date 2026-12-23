@@ -11,7 +11,7 @@
 
   const part = $derived(store.progress[f.id]);
   const ratio = $derived(Math.min(2.4, Math.max(0.6, f.width! / f.height!)));
-  const width = $derived(Math.min(420, 460 * ratio, Math.max(140, f.width!)));
+  const width = $derived(Math.min(420, 460 * ratio, Math.max(220, f.width!)));
 
   // While it is being sent, the picture comes from this device. It stays the source afterwards, so nothing flickers.
   let local = $state<string | null | undefined>(
@@ -49,7 +49,7 @@
 </button>
 
 <style>
-  button { position: relative; display: block; max-width: 100%; overflow: hidden; background: var(--field) center/cover; }
+  button { position: relative; display: block; min-width: 100%; max-width: 100%; overflow: hidden; background: var(--field) center/cover; }
   .wide { grid-column: span 2; }
   img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .center { position: absolute; inset: 0; margin: auto; width: 50px; height: 50px; display: grid; place-items: center; border-radius: 50%; background: rgb(28 35 38 / 0.62); color: #fff; }

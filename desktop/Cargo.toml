@@ -1,0 +1,32 @@
+[package]
+name = "notessimo-desktop"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "Your saved messages, on every device"
+
+[[bin]]
+name = "notessimo"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+ureq = "2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { version = "3", features = ["wayland-data-control"] }
+png = "0.17"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

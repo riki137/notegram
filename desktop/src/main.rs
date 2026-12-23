@@ -1,0 +1,183 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::{
+    collections::HashSet,
+    fs::File,
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::Instant,
+};
+use tauri::{ipc::Response, AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_opener::OpenerExt;
+
+type Result<T> = std::result::Result<T, String>;
+
+/// Files the user dropped on the window. The page may read these and nothing else on the disk.
+#[derive(Default)]
+struct Dropped(Mutex<HashSet<PathBuf>>);
+
+struct Started(Instant);
+
+/// The name comes from the server, so it must not be able to choose a folder.
+fn safe_name(name: &str) -> String {
+    let clean: String = name
+        .chars()
+        .map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '_' } else { c })
+        .collect();
+    let clean = clean.trim_matches(['.', ' ']).to_string();
+    if clean.is_empty() { "file".into() } else { clean }
+}
+
+/// "photo.jpg", then "photo (1).jpg", and so on.
+fn free_path(dir: &Path, name: &str) -> PathBuf {
+    let name = safe_name(name);
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+        _ => (name.clone(), String::new()),
+    };
+    (0..)
+        .map(|i| dir.join(if i == 0 { name.clone() } else { format!("{stem} ({i}){ext}") }))
+        .find(|p| !p.exists())
+        .expect("endless iterator")
+}
+
+fn download(url: &str, dir: &Path, name: &str) -> Result<PathBuf> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("Unsupported address".into());
+    }
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let mut body = ureq::get(url).call().map_err(|e| e.to_string())?.into_reader();
+    let path = free_path(dir, name);
+    let written = File::create(&path).and_then(|mut f| std::io::copy(&mut body, &mut f));
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&path);
+        return Err(e.to_string());
+    }
+    Ok(path)
+}
+
+/// Saves to the Downloads folder and shows the file there.
+#[tauri::command(async)]
+fn save_file(app: AppHandle, url: String, name: String) -> Result<()> {
+    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    let path = download(&url, &dir, &name)?;
+    app.opener().reveal_item_in_dir(path).map_err(|e| e.to_string())
+}
+
+/// Opens in the system's default app. The page only asks for this with documents and media.
+#[tauri::command(async)]
+fn open_file(app: AppHandle, url: String, name: String) -> Result<()> {
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("opened");
+    let path = download(&url, &dir, &name)?;
+    app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn open_link(app: AppHandle, url: String) -> Result<()> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("Unsupported address".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn read_file(dropped: State<Dropped>, path: PathBuf) -> Result<Response> {
+    if !dropped.0.lock().unwrap().contains(&path) {
+        return Err("Not a dropped file".into());
+    }
+    std::fs::read(path).map(Response::new).map_err(|e| e.to_string())
+}
+
+/// The clipboard's image as PNG. WebKitGTK doesn't hand pasted images to web pages.
+#[tauri::command(async)]
+fn clipboard_image() -> Result<Response> {
+    #[cfg(target_os = "linux")]
+    {
+        let image = arboard::Clipboard::new().and_then(|mut c| c.get_image()).map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        let mut png = png::Encoder::new(&mut out, image.width as u32, image.height as u32);
+        png.set_color(png::ColorType::Rgba);
+        png.set_depth(png::BitDepth::Eight);
+        png.write_header()
+            .and_then(|mut w| w.write_image_data(&image.bytes))
+            .map_err(|e| e.to_string())?;
+        Ok(Response::new(out))
+    }
+    #[cfg(not(target_os = "linux"))]
+    Err("Not needed on this system".into())
+}
+
+/// Called after the first frame. `NOTESSIMO_TIMING=1` prints how long opening took.
+#[tauri::command]
+fn ready(started: State<Started>) {
+    if std::env::var_os("NOTESSIMO_TIMING").is_some() {
+        println!("first frame after {} ms", started.0.elapsed().as_millis());
+    }
+}
+
+fn show(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+fn main() {
+    let started = Started(Instant::now());
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .manage(Dropped::default())
+        .manage(started)
+        .invoke_handler(tauri::generate_handler![save_file, open_file, open_link, read_file, clipboard_image, ready])
+        .setup(|app| {
+            if let Ok(dir) = app.path().app_cache_dir() {
+                let _ = std::fs::remove_dir_all(dir.join("opened"));
+            }
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+                .title("Notessimo")
+                .inner_size(480.0, 760.0)
+                .min_inner_size(320.0, 400.0);
+            // Everywhere but Linux the page receives dropped files itself, exactly as in a browser.
+            #[cfg(not(target_os = "linux"))]
+            let window = window.disable_drag_drop_handler();
+            window.build()?;
+            Ok(())
+        })
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
+                window.state::<Dropped>().0.lock().unwrap().extend(paths.iter().cloned());
+            }
+            // Mac apps stay in the Dock when their window closes, so opening it again is instant.
+            #[cfg(target_os = "macos")]
+            tauri::WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            _ => {}
+        })
+        .build(tauri::generate_context!())
+        .expect("Notessimo could not start")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                show(_app);
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_from_the_server_stay_in_the_folder() {
+        assert_eq!(safe_name("../../.zshrc"), "_.._.zshrc");
+        assert_eq!(safe_name(r"C:\x.exe"), "C__x.exe");
+        assert_eq!(safe_name(".."), "file");
+        assert_eq!(safe_name("Faktúra 1.pdf"), "Faktúra 1.pdf");
+        assert!(free_path(Path::new("/nowhere"), "a/b").starts_with("/nowhere"));
+    }
+}
