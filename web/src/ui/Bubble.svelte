@@ -79,7 +79,7 @@
   <button class="more" aria-label="Message options" onclick={(e) => { const r = e.currentTarget.getBoundingClientRect(); menu({ clientX: r.left, clientY: r.bottom, target: e.currentTarget }); }}>
     <Icon name="more" size={20} />
   </button>
-  <div class={["bubble", { big, media: visuals.length, bare: visuals.length && !m.body && !others.length }]}>
+  <div class={["bubble", { big, media: visuals.length, many: visuals.length > 1, bare: visuals.length && !m.body && !others.length }]}>
     {#if visuals.length}
       <div class={["album", { single: visuals.length === 1 }]}>
         {#each visuals as f, i (f.id)}
@@ -115,6 +115,7 @@
   .media { overflow: hidden; }
   /* The picture decides the width and the caption wraps under it. */
   .media .text { width: 0; min-width: 100%; }
+  .many { width: min(400px, 86%); }
   .media:not(.bare) .album { margin: -7px -11px 7px; width: calc(100% + 22px); max-width: none; }
   .stamp { float: right; display: inline-flex; align-items: center; gap: 4px; margin: 7px -3px -3px 12px; font-size: 12px; line-height: 16px; color: var(--quiet-on-note); white-space: nowrap; user-select: none; }
   .stamp > span { display: inline-flex; }
@@ -126,7 +127,7 @@
   .bare { padding: 0; background: none; }
   .bare .text { width: auto; min-width: 0; position: absolute; right: 8px; bottom: 7px; margin: 0; pointer-events: none; }
   .bare .stamp { margin: 0; }
-  .album { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; width: 400px; max-width: 100%; overflow: hidden; }
+  .album { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; overflow: hidden; }
   .album.single { display: block; width: auto; }
   .bare .album { border-radius: 14px 14px 4px 14px; }
   code, pre { font: 14px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: var(--note-code); border-radius: 5px; }

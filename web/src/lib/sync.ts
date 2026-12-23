@@ -283,6 +283,10 @@ async function deliver(op: Op, signal: AbortSignal) {
     if (!upload) throw new ApiError(410, "The app was closed before this file was sent. Please add it again.");
     await sendFile(f, upload, signal, (part) => (store.progress[f.id] = part));
   }
+  // The file is up. Notes written before it go first, so they stay above it, unless they are stuck.
+  const earlier = () => op.lane === "upload" && store.outbox.some((o) => o.lane === "text" && o.n < op.n && !o.error);
+  for (let i = 0; i < 100 && earlier() && !signal.aborted; i++) await new Promise((r) => setTimeout(r, 100));
+  signal.throwIfAborted();
   const saved =
     op.kind === "edit"
       ? await api<Message>("PATCH", path, { body: op.body })

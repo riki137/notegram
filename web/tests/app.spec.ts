@@ -66,12 +66,16 @@ test("pasted and dropped files arrive as an album and file cards", async ({ serv
   await write(pc, "a caption");
   await deliver(pc, "drop", ["png", "png", "png"]);
   await expect(pc.getByRole("button", { name: /^Remove/ })).toHaveCount(3);
+  await pc.getByLabel("Note", { exact: true }).fill("three of them");
   await pc.getByRole("button", { name: "Save", exact: true }).click();
   await deliver(pc, "drop", ["html", "apk"]);
   await expect(pc.getByRole("button", { name: /^Remove/ })).toHaveCount(2);
   await pc.getByRole("button", { name: "Save", exact: true }).click();
 
   await expect(saved(pc)).toHaveCount(3);
+  const captioned = pc.locator(".many:not(.bare)");
+  await expect(captioned).toHaveCount(1);
+  expect((await captioned.boundingBox())!.width).toBeGreaterThan(300);
   await expect(bubbles(phone)).toHaveCount(3);
   await expect(bubbles(phone).first()).toContainText("a caption");
   await expect(bubbles(phone).nth(2)).toContainText("app.apk");
