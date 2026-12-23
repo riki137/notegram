@@ -61,7 +61,9 @@ fn download(url: &str, dir: &Path, name: &str) -> Result<PathBuf> {
 fn save_file(app: AppHandle, url: String, name: String) -> Result<()> {
     let dir = app.path().download_dir().map_err(|e| e.to_string())?;
     let path = download(&url, &dir, &name)?;
-    app.opener().reveal_item_in_dir(path).map_err(|e| e.to_string())
+    // Not every Linux desktop can show a file in its folder. It is saved either way.
+    let _ = app.opener().reveal_item_in_dir(path);
+    Ok(())
 }
 
 /// Opens in the system's default app. The page only asks for this with documents and media.
@@ -107,11 +109,11 @@ fn clipboard_image() -> Result<Response> {
     Err("Not needed on this system".into())
 }
 
-/// Called after the first frame. `NOTESSIMO_TIMING=1` prints how long opening took.
+/// Called when the page has put the messages on screen. `NOTESSIMO_TIMING=1` prints how long opening took.
 #[tauri::command]
 fn ready(started: State<Started>) {
     if std::env::var_os("NOTESSIMO_TIMING").is_some() {
-        println!("first frame after {} ms", started.0.elapsed().as_millis());
+        println!("messages on screen after {} ms", started.0.elapsed().as_millis());
     }
 }
 
@@ -121,6 +123,29 @@ fn show(app: &AppHandle) {
         let _ = w.show();
         let _ = w.set_focus();
     }
+}
+
+#[cfg(windows)]
+fn tray(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::{
+        menu::{Menu, MenuItem},
+        tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    };
+    let open = MenuItem::with_id(app, "open", "Open Notessimo", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    TrayIconBuilder::new()
+        .icon(app.default_window_icon().expect("the bundle has an icon").clone())
+        .tooltip("Notessimo")
+        .menu(&Menu::with_items(app, &[&open, &quit])?)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| if e.id == "quit" { app.exit(0) } else { show(app) })
+        .on_tray_icon_event(|tray, e| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                show(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    Ok(())
 }
 
 fn main() {
@@ -144,14 +169,16 @@ fn main() {
             #[cfg(not(target_os = "linux"))]
             let window = window.disable_drag_drop_handler();
             window.build()?;
+            #[cfg(windows)]
+            tray(app)?;
             Ok(())
         })
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
                 window.state::<Dropped>().0.lock().unwrap().extend(paths.iter().cloned());
             }
-            // Mac apps stay in the Dock when their window closes, so opening it again is instant.
-            #[cfg(target_os = "macos")]
+            // Stays in the Dock or the tray when its window closes, so opening it again is instant.
+            #[cfg(any(target_os = "macos", windows))]
             tauri::WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window.hide();
