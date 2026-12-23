@@ -1,0 +1,37 @@
+:root {
+  color-scheme: light dark;
+  --canvas: light-dark(#dfe5e7, #13181a);
+  --staff: light-dark(#cdd6d9, #1d2427);
+  --bar: light-dark(#f7f9f9, #1e2427);
+  --field: light-dark(#e9eeef, #2a3236);
+  --note: light-dark(#fff3c9, #2f3538);
+  --note-code: light-dark(#f3dfa0, #22282b);
+  --ink: light-dark(#1c2326, #e8edee);
+  --quiet: light-dark(#5c686c, #98a5aa);
+  --quiet-on-note: light-dark(#7a6420, #a2adb1);
+  --marigold: #f6b21b;
+  --on-marigold: #1c2326;
+  --link: light-dark(#7d5000, #ffc74d);
+  --danger: light-dark(#b3261e, #ff8a80);
+  --line: light-dark(#d3dbdd, #30393d);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+body { background: var(--canvas); color: var(--ink); -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+#app { position: fixed; inset: 0 0 auto; height: var(--height, 100dvh); display: flex; flex-direction: column; }
+button, input, textarea { font: inherit; color: inherit; }
+button { border: 0; background: none; padding: 0; cursor: pointer; touch-action: manipulation; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+a { color: var(--link); }
+.icon-button { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 50%; color: var(--quiet); }
+.primary { background: var(--marigold); color: var(--on-marigold); font-weight: 600; min-height: 44px; padding: 0 18px; border-radius: 10px; }
+.primary:disabled { opacity: 0.5; cursor: default; }
+.secondary { background: var(--field); min-height: 40px; padding: 0 14px; border-radius: 10px; }
+.field { display: block; width: 100%; height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--field); }
+@media (hover: hover) {
+  .icon-button:hover { background: var(--field); color: var(--ink); }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
