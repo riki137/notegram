@@ -1,0 +1,7 @@
+<resources>
+    <color name="canvas">#13181A</color>
+    <style name="App" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/canvas</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
