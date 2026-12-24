@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/hero.webp" width="100%" alt="Notegram. Write it on the PC, read it on the phone. The same notes on a laptop and on a phone: photos from a trip, a boarding pass, a docker command and a shopping list"></p>
 
-<p align="center">Telegram's Saved Messages, on your own server.<br>Notes, photos, videos and files, on every device you have.</p>
+<p align="center">A chat with yourself, on your own server.<br>Notes, photos, videos and files, on every device you have.</p>
 
 <p align="center">
   <a href="https://github.com/riki137/notegram/releases/latest"><img src="https://img.shields.io/github/v/release/riki137/notegram?label=release&color=F6B21B&labelColor=1C2326" alt="Latest release"></a>&nbsp;
@@ -26,6 +26,8 @@ The server is one Rust binary with SQLite, and a 512 MB upload doesn't make it a
 <sub>RAM is measured in CI, on amd64 and arm64. The delay is on one machine, so add your network. The Android start is a cold one on an Android 15+ emulator, 250 of the 1000 notes were photos.</sub>
 
 ## What you get
+
+If you use Saved Messages in Telegram as a notebook, this is the same idea as a separate app. It doesn't connect to Telegram or need an account there.
 
 ### Your notes are there when it opens
 No loading screen. The latest notes are drawn from the device before the network is even asked. A checkmark means the server has the note, a clock means it's still waiting to be sent.
