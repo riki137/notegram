@@ -222,6 +222,7 @@ fn main() {
                 .inner_size(480.0, 760.0)
                 .min_inner_size(320.0, 400.0)
                 .prevent_overflow() // a 768 px high laptop would hide the text field under the taskbar
+                .center()
                 .visible(!warm && !hidden)
                 .on_page_load(move |window, page| {
                     if warm && page.event() == PageLoadEvent::Finished {
