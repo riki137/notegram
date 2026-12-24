@@ -1,11 +1,10 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
-  import { api } from "../lib/api";
   import { isVisual } from "../lib/media";
   import { copy } from "../lib/platform";
   import { store } from "../lib/store.svelte";
   import { remove } from "../lib/sync";
-  import { matches } from "../lib/text";
+  import { matcher, matches } from "../lib/text";
   import type { Message } from "../lib/types";
   import { ui } from "../lib/ui.svelte";
   import Bubble from "./Bubble.svelte";
@@ -21,7 +20,6 @@
   let searching = $state(false);
   let query = $state("");
   let results = $state.raw<Message[] | null>(null);
-  let searchFailed = $state(false);
   /** The match being shown, 0 is the newest. */
   let at = $state(0);
   /** The list of matches is open. */
@@ -29,6 +27,8 @@
   let input = $state<HTMLInputElement>();
   let panel = $state<HTMLElement>();
   let list = $state<HTMLElement>();
+  /** How many matches are in the list. More of them follow when it's scrolled. */
+  let rows = $state(100);
 
   const days = $derived.by(() => {
     const groups: { key: string; at: number; messages: Message[] }[] = [];
@@ -97,22 +97,24 @@
   const index = $derived(Math.min(at, found.length - 1));
   const current = $derived<Message | undefined>(found[index]);
 
-  // ponytail: the server returns the newest 100 matches. Load more with `before` if anyone steps through that many.
   let asked = 0;
+  let shown = "";
   $effect(() => {
     const q = query.trim();
     const mine = ++asked;
+    void store.complete; // searches again when the last of the older notes arrives
     if (!q) return void (results = null);
     const timer = setTimeout(async () => {
-      let messages: Message[] = [];
-      let failed = false;
-      try {
-        ({ messages } = await api<{ messages: Message[] }>("GET", `/api/messages?q=${encodeURIComponent(q)}`));
-      } catch {
-        failed = true;
-      }
+      // ponytail: reads all notes for every search. Keep an index if someone has enough of them to notice.
+      const all = await store.all();
       if (mine !== asked) return;
-      [results, searchFailed] = [messages, failed];
+      const fits = matcher(q);
+      const reading = q === shown && results ? current?.id : undefined;
+      results = all.filter((m) => fits(text(m))).reverse();
+      shown = q;
+      const same = found.findIndex((m) => m.id === reading);
+      if (same >= 0) return void (at = same);
+      rows = 100;
       void go(0);
     }, 150);
     return () => clearTimeout(timer);
@@ -142,7 +144,7 @@
     list?.children[to]?.scrollIntoView({ block: "nearest" });
     if (!(await reach(m.created_at))) return;
     const el = document.getElementById(`m-${m.id}`);
-    if (!el) return ui.say("This note is still on its way to this device");
+    if (!el) return;
     // In the middle of what the list of matches leaves free. In a long note, the match itself is what counts.
     const room = scroller.clientHeight - (panel?.offsetHeight ?? 0);
     const box = ((el.offsetHeight > room && el.querySelector("mark")) || el).getBoundingClientRect();
@@ -248,7 +250,7 @@
       />
       {#if found.length}
         <button class="icon-button" aria-label="Older match" disabled={index >= found.length - 1} onclick={() => go(index + 1)}><Icon name="older" /></button>
-        <span class="count" role="status">{index + 1} of {found.length}{results!.length === 100 ? "+" : ""}</span>
+        <span class="count" role="status">{index + 1} of {found.length}{store.complete ? "" : "+"}</span>
         <button class="icon-button" aria-label="Newer match" disabled={index <= 0} onclick={() => go(index - 1)}><Icon name="newer" /></button>
       {/if}
       <label class={["icon-button", "calendar", { spare: found.length }]}>
@@ -283,10 +285,10 @@
     </div>
   </div>
   {#if results && listing}
-    <div class="column results" bind:this={panel}>
+    <div class="column results" bind:this={panel} onscroll={() => panel!.scrollHeight - panel!.scrollTop < panel!.clientHeight + 600 && rows < found.length && (rows += 100)}>
       {#if found.length}
         <ul aria-label="Matches" bind:this={list}>
-          {#each found as m, i (m.id)}
+          {#each found.slice(0, Math.max(rows, index + 2)) as m, i (m.id)}
             <li>
               <button aria-current={i === index} title={text(m).slice(0, 600)} onclick={() => pick(i)}>
                 <span>{snippet(m)}</span><time datetime={new Date(m.created_at).toISOString()}>{shortDate(m.created_at)}</time>
@@ -294,8 +296,11 @@
             </li>
           {/each}
         </ul>
-      {:else}
-        <p>{searchFailed ? "Search needs a connection to the server." : "Nothing found"}</p>
+      {/if}
+      {#if !store.complete}
+        <p>{found.length ? "Older" : "Nothing found yet, older"} notes are still on their way to this device.</p>
+      {:else if !found.length}
+        <p>Nothing found</p>
       {/if}
     </div>
   {/if}

@@ -8,11 +8,28 @@ export interface FileInfo {
   duration: number | null;
   thumbhash: string | null;
   has_thumb: boolean;
+  /** Decrypts the file and its thumbnail. */
+  key: string;
+}
+
+export interface Preview {
+  title: string;
+  description: string;
+}
+
+/** A message as the server has it. */
+export interface WireMessage {
+  id: string;
+  /** The encrypted `body`, `files` and `preview`. Null when deleted. */
+  data: string | null;
+  created_at: number;
+  edited_at: number | null;
+  deleted: boolean;
+  seq: number;
 }
 
 export interface Message {
   id: string;
-  thread_id?: number;
   body: string;
   created_at: number;
   edited_at: number | null;
@@ -20,8 +37,8 @@ export interface Message {
   /** The account's change number. Absent while the message only exists on this device. */
   seq?: number;
   files: FileInfo[];
-  /** Only when the body is a single link. The server adds it a moment after the message is saved. */
-  preview?: { url: string; title: string; description: string } | null;
+  /** Only when the body is a single link. The title is empty until a device that can open pages adds it. */
+  preview?: Preview | null;
 }
 
 /** A change waiting to reach the server. */

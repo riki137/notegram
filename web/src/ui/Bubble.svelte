@@ -1,10 +1,9 @@
 <script lang="ts">
-  import { fileUrl } from "../lib/api";
   import { formatSize, isVisual } from "../lib/media";
-  import { canOpen, open, openLink, save } from "../lib/platform";
+  import { canOpen, open, openLink, play, save } from "../lib/platform";
   import { store } from "../lib/store.svelte";
   import { retry } from "../lib/sync";
-  import { isBigEmoji, parse, split } from "../lib/text";
+  import { isBigEmoji, onlyLink, parse, split } from "../lib/text";
   import type { FileInfo, Message } from "../lib/types";
   import { ui } from "../lib/ui.svelte";
   import Icon from "./Icon.svelte";
@@ -16,7 +15,7 @@
   const visuals = $derived(m.files.filter(isVisual));
   const others = $derived(m.files.filter((f) => !isVisual(f)));
   const parts = $derived(parse(m.body));
-  const preview = $derived(m.preview);
+  const link = $derived(m.preview?.title ? onlyLink(m.body) : null);
   const big = $derived(!m.files.length && isBigEmoji(m.body));
   const op = $derived(store.pending(m.id));
   const selecting = $derived(ui.selected.size > 0);
@@ -103,10 +102,10 @@
         </button>
         {#if !op}<button class="icon-button" aria-label="Save {f.name}" onclick={() => save(f)}><Icon name="download" size={20} /></button>{/if}
       </div>
-      {#if f.mime.startsWith("audio/") && !op}<audio controls preload="none" src={fileUrl(f)}></audio>{/if}
+      {#if f.mime.startsWith("audio/") && !op}<audio controls preload="none" {@attach play(f)}></audio>{/if}
     {/each}
     <div class="text">
-      {#if preview}<a class="preview" href={preview.url} title={preview.url} target="_blank" rel="noopener noreferrer" onclick={(e) => openLink(e, preview.url)}><strong>{@render marked(preview.title)}</strong>{#if preview.description}<span class="description">{@render marked(preview.description)}</span>{/if}<span class="site">{new URL(preview.url).hostname.replace(/^www\./, "")}</span></a>{:else}{#each parts as p}{#if p.kind === "link"}<a href={p.url} target="_blank" rel="noopener noreferrer" onclick={(e) => openLink(e, p.url)}>{@render marked(p.text)}</a>{:else if p.kind === "code"}<code>{@render marked(p.text)}</code>{:else if p.kind === "block"}<pre>{@render marked(p.text)}</pre>{:else}{@render marked(p.text)}{/if}{/each}{/if}<span class="stamp">
+      {#if link}<a class="preview" href={link} title={link} target="_blank" rel="noopener noreferrer" onclick={(e) => openLink(e, link)}><strong>{@render marked(m.preview!.title)}</strong>{#if m.preview!.description}<span class="description">{@render marked(m.preview!.description)}</span>{/if}<span class="site">{new URL(link).hostname.replace(/^www\./, "")}</span></a>{:else}{#each parts as p}{#if p.kind === "link"}<a href={p.url} target="_blank" rel="noopener noreferrer" onclick={(e) => openLink(e, p.url)}>{@render marked(p.text)}</a>{:else if p.kind === "code"}<code>{@render marked(p.text)}</code>{:else if p.kind === "block"}<pre>{@render marked(p.text)}</pre>{:else}{@render marked(p.text)}{/if}{/each}{/if}<span class="stamp">
         {#if m.edited_at}<span>edited</span>{/if}<time datetime={new Date(m.created_at).toISOString()}>{time}</time>{#if op?.error}<span class="failed" title={op.error}><Icon name="alert" size={14} /></span>{:else if op}<span title="Waiting to be saved"><Icon name="clock" size={13} /></span>{:else}<span title="Saved"><Icon name="check" size={14} /></span>{/if}
       </span>
     </div>

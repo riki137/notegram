@@ -12,7 +12,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
-import java.text.Normalizer
+import io.github.riki137.notegram.fold
+import io.github.riki137.notegram.word
+import io.github.riki137.notegram.words
 
 /** The same rules as web/src/lib/text.ts. */
 private val token = Regex("""```(?:[\w+-]*\n)?([\s\S]+?)```|`([^`\n]+)`|((?:https?://|www\.)[^\s<>"]+)""")
@@ -69,6 +71,15 @@ fun trimLink(link: String): String {
     return url
 }
 
+private val link = Regex("""(?:https?://|www\.)[^\s<>"]+""")
+
+/** The address, when the message is a single link and nothing else. */
+fun onlyLink(body: String): String? {
+    val url = body.trim()
+    if (!link.matches(url) || trimLink(url) != url) return null
+    return if (url.startsWith("www.")) "https://$url" else url
+}
+
 /** One to three emoji and nothing else are shown large. */
 fun isBigEmoji(body: String): Boolean {
     val s = body.filterNot(Char::isWhitespace)
@@ -79,13 +90,9 @@ fun isBigEmoji(body: String): Boolean {
     return emoji && Regex("""\X""").findAll(s).count() <= 3
 }
 
-private val marks = Regex("""\p{M}""")
-private val word = Regex("""[\p{L}\p{N}\p{M}]+""")
-private fun fold(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(marks, "").lowercase()
-
-/** Where the search matched. The same rules as the server: beginnings of words, without diacritics. */
+/** Where the search matched. The same rules as [io.github.riki137.notegram.matcher]. */
 fun matches(text: String, query: String): List<IntRange> {
-    val terms = word.findAll(query).map { fold(it.value) }.filter { it.isNotEmpty() }.sortedByDescending { it.length }.toList()
+    val terms = words(query).sortedByDescending { it.length }
     if (terms.isEmpty()) return emptyList()
     return word.findAll(text).mapNotNull { w ->
         val folded = fold(w.value)

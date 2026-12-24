@@ -1,85 +1,44 @@
 //! Title and description of a page, for notes that are nothing but a link.
-use crate::{db::next_seq, App};
-use rusqlite::{params, OptionalExtension};
+use crate::Result;
 use std::{
     io::{Error, ErrorKind, Read},
     net::{IpAddr, SocketAddr, ToSocketAddrs},
-    sync::Arc,
     time::Duration,
 };
 
 /// YouTube has the description more than 800 kB into the page.
 const LIMIT: usize = 1024 * 1024;
 
-/// Fetches the preview in the background. The note is already saved, this is a second change to it.
-// ponytail: a preview is lost if the server stops during these seconds, or the site is down. Editing the note tries again.
-pub fn start(app: &Arc<App>, user: i64, id: String, body: String) {
-    let Some(url) = only_link(&body) else { return };
-    let app = app.clone();
-    tokio::spawn(async move {
-        let Ok(_permit) = app.previews.acquire().await else { return };
-        let link = url.clone();
-        let Ok(Some((title, description))) = tokio::task::spawn_blocking(move || fetch(&link)).await else { return };
-        let saved = app
-            .run(move |db| {
-                let tx = db.transaction()?;
-                // The note may have been edited or deleted in the meantime.
-                let n: Option<i64> = tx
-                    .query_row(
-                        "SELECT n FROM message WHERE id = ? AND user_id = ? AND body = ? AND deleted_at IS NULL AND preview IS NULL
-                         AND NOT EXISTS (SELECT 1 FROM message_file WHERE message_n = n)",
-                        params![id, user, body],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
-                let Some(n) = n else { return Ok(false) };
-                let preview = serde_json::json!({ "url": url, "title": title, "description": description }).to_string();
-                let search = format!("{body}\n{title}\n{description}");
-                tx.execute(
-                    "UPDATE message SET preview = ?, search = ?, seq = ? WHERE n = ?",
-                    params![preview, search, next_seq(&tx, user)?, n],
-                )?;
-                tx.commit()?;
-                Ok(true)
-            })
-            .await;
-        if matches!(saved, Ok(true)) {
-            app.changed.send_replace(());
-        }
-    });
+#[derive(serde::Serialize)]
+pub struct Preview {
+    title: String,
+    description: String,
 }
 
-/// The same start of a link as in web/src/lib/text.ts.
-fn only_link(body: &str) -> Option<String> {
-    let url = body.trim();
-    if url.contains(|c: char| c.is_whitespace() || "<>\"".contains(c)) {
-        return None;
-    }
-    if url.starts_with("www.") {
-        return Some(format!("https://{url}"));
-    }
-    (url.starts_with("https://") || url.starts_with("http://")).then(|| url.into())
-}
-
-fn fetch(url: &str) -> Option<(String, String)> {
+/// None when the page has no title. An error means that it can't be reached now.
+pub fn fetch(url: &str, resolver: impl ureq::Resolver + 'static) -> Result<Option<Preview>> {
     let page = ureq::AgentBuilder::new()
-        .resolver(resolve)
+        .resolver(resolver)
         .timeout_connect(Duration::from_secs(5))
         .timeout(Duration::from_secs(10))
         .user_agent("Mozilla/5.0 (compatible; Notegram link preview)")
         .build()
         .get(url)
         .set("Accept", "text/html")
-        .call()
-        .ok()?;
+        .call();
+    let page = match page {
+        Ok(page) => page,
+        Err(ureq::Error::Status(400..=428 | 430..=499, _)) => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
     if !["text/html", "application/xhtml+xml"].contains(&page.content_type()) {
-        return None;
+        return Ok(None);
     }
     let mut reader = page.into_reader();
     let mut html = Vec::new();
     let mut chunk = [0; 16 * 1024];
     while html.len() < LIMIT {
-        let n = reader.read(&mut chunk).ok()?;
+        let n = reader.read(&mut chunk).map_err(|e| e.to_string())?;
         if n == 0 {
             break;
         }
@@ -89,16 +48,13 @@ fn fetch(url: &str) -> Option<(String, String)> {
             break;
         }
     }
-    parse(&String::from_utf8_lossy(&html))
+    Ok(parse(&String::from_utf8_lossy(&html)).map(|(title, description)| Preview { title, description }))
 }
 
-/// Every connection, redirects included, goes through here. Without it any account could read titles
-/// of pages that only the server can reach.
-fn resolve(host: &str) -> std::io::Result<Vec<SocketAddr>> {
-    let mut found: Vec<_> = host.to_socket_addrs()?.collect();
-    if crate::env("NOTEGRAM_PREVIEW_PRIVATE").is_none() {
-        found.retain(|a| is_public(a.ip())); // the variable is for tests, which have no public address
-    }
+/// Every connection, redirects included, goes through here. A page must not make this computer open something
+/// in the home network by itself.
+pub fn public_only(address: &str) -> std::io::Result<Vec<SocketAddr>> {
+    let found: Vec<_> = address.to_socket_addrs()?.filter(|a| is_public(a.ip())).collect();
     if found.is_empty() { Err(Error::new(ErrorKind::PermissionDenied, "private address")) } else { Ok(found) }
 }
 
@@ -208,12 +164,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_single_link_gets_a_preview() {
-        assert_eq!(only_link(" https://a.b/c?d=e#f\n").as_deref(), Some("https://a.b/c?d=e#f"));
-        assert_eq!(only_link("www.a.b").as_deref(), Some("https://www.a.b"));
-        for s in ["", "hello", "see https://a.b", "https://a.b https://c.d", "https://a.b\nnote", "ftp://a.b", "`https://a.b`"] {
-            assert_eq!(only_link(s), None, "{s}");
-        }
+    fn pages_are_fetched() {
+        use std::{io::Write, net::TcpListener};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = |path| format!("http://{}{path}", listener.local_addr().unwrap());
+        let (page, picture, missing, broken) = (url("/page"), url("/picture"), url("/missing"), url("/broken"));
+        std::thread::spawn(move || {
+            for mut tcp in listener.incoming().flatten() {
+                let mut request = [0; 4096];
+                let n = tcp.read(&mut request).unwrap();
+                let answer = match String::from_utf8_lossy(&request[..n]).split(' ').nth(1).unwrap() {
+                    "/page" => "200 OK\r\nContent-Type: text/html",
+                    "/picture" => "200 OK\r\nContent-Type: image/png",
+                    "/missing" => "404 Not Found\r\nContent-Type: text/html",
+                    _ => "503 Busy\r\nContent-Type: text/html",
+                };
+                let _ = write!(tcp, "HTTP/1.1 {answer}\r\nConnection: close\r\n\r\n<title>Marmalade</title><meta name=description content='Seville oranges'>");
+            }
+        });
+        let all = |address: &str| address.to_socket_addrs().map(|a| a.collect::<Vec<_>>());
+        let found = fetch(&page, all).unwrap().unwrap();
+        assert_eq!((&*found.title, &*found.description), ("Marmalade", "Seville oranges"));
+        assert!(fetch(&picture, all).unwrap().is_none());
+        assert!(fetch(&missing, all).unwrap().is_none());
+        assert!(fetch(&broken, all).is_err());
+        assert!(fetch(&page, public_only).is_err());
     }
 
     #[test]
@@ -245,7 +220,7 @@ mod tests {
             assert!(is_public(ip.parse().unwrap()), "{ip}");
         }
         for host in ["localhost:80", "127.0.0.1:80", "[::1]:80"] {
-            assert!(resolve(host).is_err(), "{host}");
+            assert!(public_only(host).is_err(), "{host}");
         }
     }
 }

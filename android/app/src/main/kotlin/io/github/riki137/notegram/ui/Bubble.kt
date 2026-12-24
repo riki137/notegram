@@ -125,16 +125,17 @@ fun Bubble(m: Message, op: Op?, progress: Map<String, Float>, selecting: Boolean
                         Column((if (visuals.isEmpty()) Modifier.width(IntrinsicSize.Max) else Modifier.fillMaxWidth()).padding(horizontal = 11.dp, vertical = 7.dp)) {
                             for (f in others) FileCard(f, op == null, progress[f.id], Modifier.press(f)) { actions.saveFile(f) }
                             val stamp = @Composable { Stamp(m, op, if (big) Color.White else c.quietOnNote, if (big) Scrim else null) }
+                            val link = remember(m) { if (m.preview?.title.isNullOrEmpty()) null else onlyLink(m.body) }
                             if (big) {
                                 Text(m.body.trim(), Modifier.align(Alignment.End), fontSize = 46.sp, lineHeight = 54.sp)
                                 Box(Modifier.align(Alignment.End)) { stamp() }
-                            } else if (m.preview != null) {
+                            } else if (link != null) {
                                 val uri = LocalUriHandler.current
                                 val press = Modifier.combinedClickable(
-                                    onClick = { if (selecting) actions.tap() else uri.openUri(m.preview.url) },
+                                    onClick = { if (selecting) actions.tap() else uri.openUri(link) },
                                     onLongClick = { actions.press(null) },
                                 )
-                                LinkCard(m.preview, press, stamp)
+                                LinkCard(m.preview!!, link, press, stamp)
                             } else {
                                 val last = parts.lastOrNull()
                                 val long = { actions.press(null) }.takeUnless { selecting }
@@ -210,7 +211,7 @@ private fun WithStamp(text: AnnotatedString, long: (() -> Unit)?, stamp: @Compos
 }
 
 @Composable
-private fun LinkCard(p: Preview, press: Modifier, stamp: @Composable () -> Unit) {
+private fun LinkCard(p: Preview, url: String, press: Modifier, stamp: @Composable () -> Unit) {
     val c = LocalPalette.current
     Column(press) {
         Text(marked(p.title), color = c.link, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -218,7 +219,7 @@ private fun LinkCard(p: Preview, press: Modifier, stamp: @Composable () -> Unit)
             Text(marked(p.description), Modifier.padding(top = 2.dp), c.ink, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.Bottom) {
-            val site = remember(p.url) { Uri.parse(p.url).host.orEmpty().removePrefix("www.") }
+            val site = remember(url) { Uri.parse(url).host.orEmpty().removePrefix("www.") }
             Text(site, Modifier.weight(1f), c.quietOnNote, fontSize = 13.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             stamp()
         }

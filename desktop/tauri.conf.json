@@ -11,7 +11,7 @@
     "withGlobalTauri": true,
     "windows": [],
     "security": {
-      "csp": "default-src 'self'; connect-src * ipc: http://ipc.localhost; img-src * blob: data:; media-src * blob:; style-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src * ipc: http://ipc.localhost; img-src * blob: data:; media-src * blob: stream: http://stream.localhost; style-src 'self' 'unsafe-inline'"
     }
   },
   "bundle": {

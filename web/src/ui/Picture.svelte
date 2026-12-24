@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { fileUrl, thumbUrl } from "../lib/api";
-  import { blur, formatDuration, isVideo } from "../lib/media";
+  import { blur, formatDuration, isVideo, loadFile, loadThumb } from "../lib/media";
   import { store } from "../lib/store.svelte";
   import { localFile } from "../lib/sync";
   import type { FileInfo } from "../lib/types";
@@ -14,20 +13,18 @@
   const width = $derived(Math.min(420, 460 * ratio, Math.max(220, f.width!)));
 
   // While it is being sent, the picture comes from this device. It stays the source afterwards, so nothing flickers.
-  let local = $state<string | null | undefined>(
-    store.outbox.some((o) => o.files.some((x) => x.id === f.id)) ? undefined : null,
-  );
+  let src = $state("");
+  const picture = async () => {
+    const sending = store.outbox.some((o) => o.files.some((x) => x.id === f.id));
+    const local = sending ? await localFile(f.id) : undefined;
+    if (local) return local.thumb ?? (isVideo(f) ? null : local.file);
+    return f.has_thumb ? loadThumb(f) : isVideo(f) ? null : loadFile(f);
+  };
   onMount(() => {
-    let url = "";
     let gone = false;
-    if (local === undefined)
-      void Promise.resolve(localFile(f.id)).then((u) => {
-        const blob = u && (u.thumb ?? (isVideo(f) ? null : u.file));
-        if (!gone) local = blob ? (url = URL.createObjectURL(blob)) : null;
-      });
-    return () => ((gone = true), URL.revokeObjectURL(url));
+    picture().then((blob) => blob && !gone && (src = URL.createObjectURL(blob)), () => {}); // offline: the blurred preview stays
+    return () => ((gone = true), URL.revokeObjectURL(src));
   });
-  const src = $derived(local === undefined ? "" : (local ?? (f.has_thumb ? thumbUrl(f.id) : isVideo(f) ? "" : fileUrl(f))));
 </script>
 
 <button

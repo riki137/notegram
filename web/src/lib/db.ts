@@ -37,9 +37,9 @@ async function tx<T>(stores: Store[], mode: IDBTransactionMode, run: (t: IDBTran
   });
 }
 
-/** Stores messages, never replacing a newer version. Tombstones are kept, so an old page can't revive them. */
-export const saveMessages = (messages: Message[], meta: Record<string, unknown> = {}) =>
-  tx(["messages", "meta"], "readwrite", (t) => {
+/** Stores messages, never replacing a newer version. Tombstones are kept, so an old page can't revive them. False if they couldn't be stored. */
+export const saveMessages = async (messages: Message[], meta: Record<string, unknown> = {}) =>
+  (await tx(["messages", "meta"], "readwrite", (t) => {
     const store = t.objectStore("messages");
     for (const m of messages) {
       const get = store.get(m.id);
@@ -48,7 +48,8 @@ export const saveMessages = (messages: Message[], meta: Record<string, unknown> 
       };
     }
     for (const [key, value] of Object.entries(meta)) t.objectStore("meta").put(value, key);
-  });
+    return store.count();
+  })) !== undefined;
 
 /** Messages older than `before`, oldest first: everything back to `until`, and up to `limit` older ones. */
 export async function messagesBefore(before: number, limit: number, until = Infinity) {
@@ -69,6 +70,10 @@ export async function messagesBefore(before: number, limit: number, until = Infi
   });
   return found.reverse();
 }
+
+export const getMessage = (id: string) => tx<Message>(["messages"], "readonly", (t) => t.objectStore("messages").get(id));
+/** Oldest first, or undefined when the browser refuses storage. */
+export const allMessages = () => tx<Message[]>(["messages"], "readonly", (t) => t.objectStore("messages").index("created_at").getAll());
 
 export const getMeta = <T>(key: string) => tx<T>(["meta"], "readonly", (t) => t.objectStore("meta").get(key));
 export const setMeta = (key: string, value: unknown) =>

@@ -1,7 +1,7 @@
 package io.github.riki137.notegram
 
-import android.app.DownloadManager
 import android.content.ActivityNotFoundException
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -9,7 +9,7 @@ import android.graphics.ImageDecoder
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.util.LruCache
@@ -18,6 +18,16 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.FileProvider
 import androidx.core.graphics.scale
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import io.github.riki137.notegram.ui.say
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -25,6 +35,7 @@ import okio.buffer
 import okio.sink
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.max
@@ -55,7 +66,7 @@ suspend fun prepare(context: Context, uri: Uri): FileInfo? = withContext(Dispatc
         extension.isEmpty() -> types.getExtensionFromMimeType(mime)?.let { "$shown.$it" } ?: shown
         else -> shown
     }
-    val info = FileInfo(id, name, mime, original.length())
+    val info = FileInfo(id, name, mime, original.length(), key = newKey())
     try {
         when {
             mime == "image/svg+xml" -> info
@@ -123,6 +134,25 @@ fun blur(hash: String?): ImageBitmap? {
     }.getOrNull()?.also { blurs.put(hash, it) }
 }
 
+private suspend fun fetch(f: FileInfo, open: () -> OutputStream) = try {
+    Repo.report(f.id, 0f)
+    Repo.api.http.newCall(Request.Builder().url(Repo.api.file(f)).build()).run { r ->
+        val from = r.checked().body.source()
+        open().sink().buffer().use { to ->
+            var done = 0L
+            while (true) {
+                val n = from.read(to.buffer, 64 * 1024)
+                if (n < 0) break
+                to.emitCompleteSegments()
+                done += n
+                Repo.report(f.id, done.toFloat() / max(1, f.size))
+            }
+        }
+    }
+} finally {
+    Repo.report(f.id, null)
+}
+
 /** Fetches the file if needed and opens it in another app. An APK goes to the system installer. False if nothing can open it. */
 suspend fun openFile(context: Context, f: FileInfo): Boolean {
     val dir = File(context.cacheDir, "opened/${f.id}").apply { mkdirs() }
@@ -130,23 +160,10 @@ suspend fun openFile(context: Context, f: FileInfo): Boolean {
     if (file.length() != f.size) {
         val partial = File(dir, ".partial")
         try {
-            Repo.report(f.id, 0f)
-            Repo.api.http.newCall(Request.Builder().url(Repo.api.file(f)).build()).run { r ->
-                val from = r.checked().body.source()
-                partial.sink().buffer().use { to ->
-                    var done = 0L
-                    while (true) {
-                        val n = from.read(to.buffer, 64 * 1024)
-                        if (n < 0) break
-                        to.emitCompleteSegments()
-                        done += n
-                        Repo.report(f.id, done.toFloat() / max(1, f.size))
-                    }
-                }
-            }
+            fetch(f) { partial.outputStream() }
             if (!partial.renameTo(file)) throw IOException("rename failed")
         } finally {
-            Repo.report(f.id, null)
+            partial.delete()
         }
     }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
@@ -159,14 +176,39 @@ suspend fun openFile(context: Context, f: FileInfo): Boolean {
     }
 }
 
-/** Into the Downloads folder, with the system's own progress notification. */
+/** Into the Downloads folder. Android's download manager can't decrypt, so this does the same: it goes on when the app is closed. */
+class SaveWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val f = json.decodeFromString<FileInfo>(inputData.getString("file")!!)
+        val resolver = applicationContext.contentResolver
+        val row = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, f.name.replace('/', '_'))
+            put(MediaStore.Downloads.MIME_TYPE, f.mime)
+            put(MediaStore.Downloads.IS_PENDING, 1) // hidden from other apps until it is complete
+        }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, row) ?: return Result.failure()
+        var complete = false
+        try {
+            fetch(f) { resolver.openOutputStream(uri) ?: throw IOException("can't write") }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            complete = true
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            if (e is IOException && runAttemptCount < 5) return Result.retry()
+            withContext(Dispatchers.Main) { say(applicationContext, "${f.name} couldn't be saved") }
+            return Result.failure()
+        } finally {
+            if (!complete) resolver.delete(uri, null, null)
+        }
+        withContext(Dispatchers.Main) { say(applicationContext, "${f.name} is in Downloads") }
+        return Result.success()
+    }
+}
+
 fun saveFile(context: Context, f: FileInfo) {
-    val request = DownloadManager.Request(Uri.parse(Repo.api.openUrl(f)))
-        .setTitle(f.name)
-        .setMimeType(f.mime)
-        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, f.name.replace('/', '_'))
-    context.getSystemService(DownloadManager::class.java).enqueue(request)
+    val work = OneTimeWorkRequestBuilder<SaveWorker>().setInputData(workDataOf("file" to json.encodeToString(f)))
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
+    WorkManager.getInstance(context).enqueueUniqueWork("save ${f.id}", ExistingWorkPolicy.KEEP, work)
 }
 
 fun formatSize(bytes: Long): String {

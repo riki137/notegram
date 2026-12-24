@@ -1,7 +1,6 @@
 package io.github.riki137.notegram
 
 import android.content.SharedPreferences
-import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
@@ -25,7 +24,9 @@ import java.util.concurrent.TimeUnit
 class ApiException(val status: Int, message: String) : Exception(message)
 
 @Serializable
-data class Session(val url: String = "", val token: String = "", val media_key: String = "", val me: Me? = null)
+data class Session(val url: String = "", val token: String = "", val key: String = "", val me: Me? = null) {
+    val notes by lazy { Notes(key) }
+}
 
 class Api(private val prefs: SharedPreferences) {
     var session: Session = prefs.getString("session", null)?.let { json.decodeFromString<Session>(it) } ?: Session()
@@ -34,6 +35,9 @@ class Api(private val prefs: SharedPreferences) {
             prefs.edit().putString("session", json.encodeToString(value)).apply()
         }
 
+    /** The token while signing in. Not stored, so that an interrupted sign-in leaves nothing behind. */
+    @Volatile var trial = ""
+
     val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -41,20 +45,19 @@ class Api(private val prefs: SharedPreferences) {
         .addInterceptor { chain ->
             // The token goes to our own server and nowhere else.
             val s = session
-            val ours = s.token.isNotEmpty() && chain.request().url.toString().startsWith("${s.url}/")
-            chain.proceed(if (ours) chain.request().newBuilder().header("Authorization", "Bearer ${s.token}").build() else chain.request())
+            val token = trial.ifEmpty { s.token }
+            val ours = token.isNotEmpty() && chain.request().url.toString().startsWith("${s.url}/")
+            chain.proceed(if (ours) chain.request().newBuilder().header("Authorization", "Bearer $token").build() else chain.request())
         }
+        .addInterceptor(decrypt)
         .build()
 
     /** The server sends a heartbeat every 15 s. Longer silence means the connection is dead. */
     val streaming: OkHttpClient = http.newBuilder().readTimeout(25, TimeUnit.SECONDS).build()
 
     fun url(path: String) = session.url + path
-    fun thumb(f: FileInfo) = url("/thumbs/${f.id}")
-    fun file(f: FileInfo) = url("/files/${f.id}/${Uri.encode(f.name)}")
-
-    /** For players and the download manager, which make their own requests. */
-    fun openUrl(f: FileInfo) = "${file(f)}?k=${session.media_key}"
+    fun thumb(f: FileInfo) = url("/thumbs/${f.id}#${f.key}")
+    fun file(f: FileInfo) = url("/files/${f.id}#${f.key},${f.size}")
 
     suspend inline fun <reified T> call(method: String, path: String, body: JsonObject? = null): T {
         val text = send(method, path, body?.let { json.encodeToString(it).toRequestBody(JSON) })

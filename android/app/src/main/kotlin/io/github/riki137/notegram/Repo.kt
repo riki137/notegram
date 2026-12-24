@@ -12,6 +12,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import coil3.SingletonImageLoader
+import io.github.riki137.notegram.ui.onlyLink
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,7 +31,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody
-import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import okio.BufferedSink
 import okio.buffer
 import okio.source
@@ -43,6 +44,9 @@ import kotlin.random.Random
 
 private const val PAGE = 60
 private const val MIN_CHUNK = 256L * 1024
+
+/** After this long, a page that can't be reached is left as a plain link. */
+private const val GIVE_UP = 7 * 24 * 3600_000L
 
 /** Local data, the connection and the outbox. The same rules as web/src/lib/sync.ts. State changes on the main thread only. */
 @SuppressLint("StaticFieldLeak") // the application context lives as long as the process
@@ -59,12 +63,14 @@ object Repo {
     val outbox = MutableStateFlow<List<Op>>(emptyList())
     val online = MutableStateFlow(false)
 
+    /** All of the history is on this phone. */
+    val complete = MutableStateFlow(false)
+
     /** Fraction done, by file id, for uploads and for files being fetched to open. */
     val progress = MutableStateFlow<Map<String, Float>>(emptyMap())
     val signedOut = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     private var cursor = 0L
-    private var complete = false
     private var atStart = false
 
     private class Loaded(val messages: List<Message>, val outbox: List<Op>, val cursor: Long, val complete: Boolean)
@@ -77,7 +83,11 @@ object Repo {
         loading = FutureTask {
             api = Api(app.getSharedPreferences("app", Context.MODE_PRIVATE))
             db = Db(app)
-            Loaded(db.before(Long.MAX_VALUE, PAGE), db.outbox(), db.meta("cursor") ?: 0, db.meta("complete") == 1L)
+            // Files waiting since version 0.1 have no key yet. It has to stay the same for an upload to continue.
+            val outbox = db.outbox().map { op ->
+                if (op.files.all { it.key.isNotEmpty() }) op else op.copy(files = op.files.map(FileInfo::withKey)).also(db::put)
+            }
+            Loaded(db.before(Long.MAX_VALUE, PAGE), outbox, db.meta("cursor") ?: 0, db.meta("complete") == 1L)
         }
         Thread(loading, "load").apply { priority = Thread.MAX_PRIORITY }.start()
     }
@@ -90,7 +100,7 @@ object Repo {
         messages.value = l.messages
         outbox.value = l.outbox
         cursor = l.cursor
-        complete = l.complete
+        complete.value = l.complete
         atStart = l.messages.size < PAGE
     }
 
@@ -112,9 +122,11 @@ object Repo {
         }
     }
 
+    val signedIn get() = me.value != null && api.session.run { key.isNotEmpty() && token.isNotEmpty() }
+
     /** The app came to the front. Never trusts a connection from before: the phone may have slept or moved. */
     fun start() {
-        if (me.value == null) return
+        if (!signedIn) return
         network = null
         context.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networks)
         connect()
@@ -131,6 +143,7 @@ object Repo {
     }
 
     private fun connect() {
+        if (!signedIn) return
         following?.cancel()
         following = scope.launch { follow() }
         val pool = api.http.connectionPool
@@ -152,8 +165,9 @@ object Repo {
                             if (!line.startsWith("data: ")) continue
                             val batch = json.decodeFromString<Batch>(line.substring(6))
                             // Stored before it is shown, in one transaction with the cursor.
-                            if (!batch.reset && batch.messages.isNotEmpty()) db.save(batch.messages, "cursor" to batch.cursor)
-                            scope.launch { receive(batch) }
+                            val messages = open(batch.messages)
+                            if (!batch.reset && messages.isNotEmpty()) db.save(messages, "cursor" to batch.cursor)
+                            scope.launch { receive(batch, messages) }
                             attempt = 0
                         }
                     }
@@ -169,18 +183,21 @@ object Repo {
         }
     }
 
-    private suspend fun receive(batch: Batch) {
+    private fun open(messages: List<WireMessage>) = api.session.notes.let { notes -> messages.map { it.open(notes) } }
+
+    private suspend fun receive(batch: Batch, messages: List<Message>) {
         if (batch.reset) {
             // The server's database is older than ours (restored from a backup). Unsent changes are kept.
             cursor = 0
-            messages.value = emptyList()
-            complete = false
+            this.messages.value = emptyList()
+            complete.value = false
             atStart = false
             withContext(disk) { db.clear(outboxToo = false) }
             return
         }
         cursor = batch.cursor
-        show(batch.messages)
+        show(messages)
+        addPreviews(messages)
         if (!online.value) {
             online.value = true
             wake.tryEmit(Unit) // the outbox may be waiting for the server to come back
@@ -196,30 +213,74 @@ object Repo {
     /** A new device shows the latest messages at once. Everything older follows in [backfill]. */
     private suspend fun firstLoad() {
         val page = api.call<Page>("GET", "/api/messages")
+        val messages = withContext(Dispatchers.Default) { open(page.messages) }
         withContext(disk) {
             db.save(
-                page.messages,
+                messages,
                 "cursor" to page.cursor,
                 "complete" to if (page.more) 0 else 1,
                 "oldest" to (page.messages.lastOrNull()?.created_at ?: 0),
             )
         }
-        show(page.messages)
-        complete = !page.more
-        atStart = complete
+        show(messages)
+        complete.value = !page.more
+        atStart = complete.value
         cursor = page.cursor
+    }
+
+    private val tried = HashSet<Pair<String, Long>>()
+    private val previews = Mutex()
+
+    /**
+     * The sender only marks a single link. The first device that can open pages adds the title, for all the others too.
+     * An unreachable page is tried again when the app is started the next time.
+     */
+    private fun addPreviews(messages: List<Message>) {
+        for (m in messages) {
+            val url = onlyLink(m.body)
+            if (url == null || m.preview == null || m.preview.title.isNotEmpty() || !tried.add(m.id to m.seq)) continue
+            scope.launch {
+                try {
+                    previews.withLock { addPreview(m, url) }
+                } catch (_: IOException) {
+                } catch (_: ApiException) {
+                } catch (_: IllegalArgumentException) { // not a valid address
+                }
+            }
+        }
+    }
+
+    private suspend fun addPreview(m: Message, url: String) {
+        val notes = api.session.notes
+        val preview = try {
+            fetchPreview(url)
+        } catch (e: IOException) {
+            if (System.currentTimeMillis() - (m.edited_at ?: m.created_at) < GIVE_UP) throw e
+            null
+        }
+        // The server ignores it if the note has changed in the meantime. The result arrives through the stream.
+        api.call<WireMessage>("PATCH", "/api/messages/${m.id}", obj("data" to notes.seal(m.id, Content(m.body, m.files, preview)), "seq" to m.seq))
+    }
+
+    /** Links that arrived with the history, or whose page couldn't be reached the last time. */
+    private var checkedOld = false
+    private suspend fun addOldPreviews() {
+        if (checkedOld || !complete.value) return
+        checkedOld = true
+        addPreviews(withContext(disk) { db.withoutPreview() })
     }
 
     private suspend fun backfill() {
         try {
             var before = withContext(disk) { db.meta("oldest") } ?: return
-            while (!complete) {
+            while (!complete.value) {
                 val page = api.call<Page>("GET", "/api/messages?before=$before")
                 before = page.messages.lastOrNull()?.created_at ?: before
-                withContext(disk) { db.save(page.messages, "oldest" to before, "complete" to if (page.more) 0 else 1) }
+                withContext(disk) { db.save(open(page.messages), "oldest" to before, "complete" to if (page.more) 0 else 1) }
                 atStart = false // more to scroll to
-                complete = !page.more
+                complete.value = !page.more
             }
+            addOldPreviews()
         } catch (_: IOException) {
         } catch (e: ApiException) {
             expired(e)
@@ -239,7 +300,10 @@ object Repo {
         page.isNotEmpty()
     }
 
-    suspend fun search(q: String) = api.call<Page>("GET", "/api/messages?q=${android.net.Uri.encode(q)}").messages
+    suspend fun search(q: String): List<Message> {
+        val mine = outbox.value
+        return withContext(Dispatchers.IO) { db.search(q, mine) }
+    }
 
     private fun expired(e: ApiException): Boolean {
         if (e.status != 401) return false
@@ -275,8 +339,9 @@ object Repo {
         outbox.value = emptyList()
         progress.value = emptyMap()
         cursor = 0
-        complete = false
+        complete.value = false
         atStart = false
+        checkedOld = false
         withContext(disk) {
             db.clear(outboxToo = true)
             File(context.filesDir, "outbox").deleteRecursively()
@@ -359,7 +424,7 @@ object Repo {
     }
 
     private fun pump(lane: Lane) {
-        if (me.value == null || !running.add(lane)) return
+        if (!signedIn || !running.add(lane)) return
         scope.launch {
             try {
                 var attempt = 0
@@ -410,16 +475,25 @@ object Repo {
             messages.update { all -> all.filter { it.id != op.id } }
             return
         }
-        for (f in op.files) upload(f)
+        val files = if (op.kind == Kind.Edit) {
+            // The files are encrypted together with the text, so they have to be sent again.
+            val m = messages.value.find { it.id == op.id } ?: withContext(disk) { db.get(op.id) }
+            m?.files ?: throw ApiException(404, "This note no longer exists.")
+        } else op.files
+        if (files.any { it.key.isEmpty() }) throw IOException("the server is still encrypting this note from version 0.1")
+        if (op.kind == Kind.Create) for (f in files) upload(f)
         // The file is up. Notes written before it go first, so they stay above it, unless they are stuck.
         if (op.lane == Lane.Upload) {
             withTimeoutOrNull(10_000) { outbox.first { all -> all.none { it.lane == Lane.Text && it.n < op.n && it.error == null } } }
         }
+        val notes = api.session.notes
+        val preview = if (files.isEmpty() && onlyLink(op.body) != null) Preview() else null
+        val data = notes.seal(op.id, Content(op.body, files, preview))
         val saved = if (op.kind == Kind.Edit) {
-            api.call<Message>("PATCH", path, obj("body" to op.body))
+            api.call<WireMessage>("PATCH", path, obj("data" to data))
         } else {
-            api.call<Message>("PUT", path, obj("body" to op.body, "files" to op.files.map { it.id }))
-        }
+            api.call<WireMessage>("PUT", path, obj("data" to data, "files" to files.map { it.id }))
+        }.open(notes)
         // Shown before the operation leaves the outbox, so the bubble never disappears for a frame.
         show(listOf(saved))
         withContext(disk) { db.save(listOf(saved)) }
@@ -431,11 +505,13 @@ object Repo {
     private suspend fun upload(f: FileInfo) {
         val file = original(f.id)
         if (!file.exists()) throw ApiException(410, "This file is no longer on the phone. Please add it again.")
-        val meta = json.encodeToJsonElement(FileInfo.serializer(), f) as kotlinx.serialization.json.JsonObject
-        var received = api.call<Received>("POST", "/api/files", meta).received
-        while (received < f.size) {
-            val start = received
-            val part = Part(file, start, min(chunk, f.size - start)) { sent -> report(f.id, (start + sent).toFloat() / f.size) }
+        val size = sealedSize(f.size)
+        var received = api.call<Received>("POST", "/api/files", obj("id" to f.id, "size" to size)).received
+        while (received < size) {
+            // The same bytes come out every time, so it can start again at the beginning of a frame.
+            val first = received / SEALED_FRAME
+            val start = first * SEALED_FRAME
+            val part = Part(f, file, first, min(chunk / SEALED_FRAME * SEALED_FRAME, size - start)) { sent -> report(f.id, (start + sent).toFloat() / size) }
             try {
                 received = json.decodeFromString<Received>(api.send("PATCH", "/api/files/${f.id}?offset=$start", part)).received
             } catch (e: ApiException) {
@@ -444,7 +520,7 @@ object Repo {
             }
         }
         val thumb = thumbnail(f.id)
-        if (thumb.exists()) api.send("PUT", "/api/files/${f.id}/thumb", thumb.asRequestBody(BINARY))
+        if (thumb.exists()) api.send("PUT", "/api/files/${f.id}/thumb", sealFrame(f.key, 1, 0, thumb.readBytes()).toRequestBody(BINARY))
     }
 
     /** At most a hundred updates per file, so a fast upload doesn't keep the screen busy. */
@@ -460,6 +536,7 @@ object Repo {
     /** For [SendWorker]: sends what is left after the app was closed. */
     suspend fun drain() {
         ready()
+        if (!signedIn) return
         Lane.entries.forEach(::pump)
         outbox.first { all -> all.none { it.error == null } }
     }
@@ -467,17 +544,19 @@ object Repo {
 
 private val BINARY = "application/octet-stream".toMediaType()
 
-private class Part(val file: File, val start: Long, val length: Long, val progress: (Long) -> Unit) : RequestBody() {
+/** [length] encrypted bytes, beginning with the frame [first]. */
+private class Part(val info: FileInfo, val file: File, val first: Long, val length: Long, val progress: (Long) -> Unit) : RequestBody() {
     override fun contentType() = BINARY
     override fun contentLength() = length
     override fun writeTo(sink: BufferedSink) {
         file.source().buffer().use { source ->
-            source.skip(start)
+            source.skip(first * FRAME)
             var sent = 0L
+            var frame = first
             while (sent < length) {
-                val n = min(64 * 1024, length - sent)
-                sink.write(source, n)
-                sent += n
+                val sealed = sealFrame(info.key, 0, frame++, source.readByteArray(min(FRAME.toLong(), length - sent - 16)))
+                sink.write(sealed)
+                sent += sealed.size
                 progress(sent)
             }
         }

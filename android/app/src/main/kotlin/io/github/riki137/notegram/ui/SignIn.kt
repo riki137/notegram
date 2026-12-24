@@ -1,6 +1,5 @@
 package io.github.riki137.notegram.ui
 
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -50,12 +49,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.riki137.notegram.ApiException
-import io.github.riki137.notegram.Login
 import io.github.riki137.notegram.R
 import io.github.riki137.notegram.Repo
-import io.github.riki137.notegram.Session
-import io.github.riki137.notegram.Status
-import io.github.riki137.notegram.obj
+import io.github.riki137.notegram.claim
+import io.github.riki137.notegram.signIn
+import io.github.riki137.notegram.status
 import io.github.riki137.notegram.withScheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -95,29 +93,23 @@ fun SignIn(link: PairLink?, dismiss: () -> Unit, done: () -> Unit) {
         }
     }
 
-    suspend fun accept(path: String, vararg fields: Pair<String, Any?>) {
-        val device = "${Build.MANUFACTURER.replaceFirstChar(Char::uppercase)} ${Build.MODEL}"
-        val login = Repo.api.call<Login>("POST", path, obj(*fields, "device" to device, "native" to true))
-        Repo.signedIn(Session(Repo.api.session.url, login.token, login.media_key, login.user))
-        done()
-    }
-
     fun useServer(address: String) {
-        // Only the address changes here. The account stays known, in case someone else signs in.
-        Repo.api.session = Session(address, me = Repo.api.session.me)
+        // Only the address changes here. The account and its key stay known, in case someone else signs in.
+        Repo.api.session = Repo.api.session.copy(url = address, token = "")
     }
 
     fun check() = run {
         val address = withScheme(url)
         useServer(address)
         url = address
-        val s = Repo.api.call<Status>("GET", "/api/status")
-        if (s.app != "notegram") throw ApiException(0, "There is no Notegram server at this address.")
-        setup = s.needs_setup
+        setup = status().needs_setup
         known = true
     }
 
-    fun submit() = run { accept(if (setup) "/api/setup" else "/api/login", "name" to name.trim(), "password" to password) }
+    fun submit() = run {
+        signIn(name, password, setup)
+        done()
+    }
 
     LaunchedEffect(Unit) { if (link == null && saved.isNotEmpty() && !known) check() }
     BackHandler(link != null || known) { if (link != null) dismiss() else known = false }
@@ -131,8 +123,15 @@ fun SignIn(link: PairLink?, dismiss: () -> Unit, done: () -> Unit) {
                     Text("Sign in to ${link.server} on this phone?", color = c.quiet)
                     Primary("Sign in", busy) {
                         run {
+                            val before = Repo.api.session
                             useServer(link.server.trimEnd('/'))
-                            accept("/api/pair/claim", "code" to link.code)
+                            try {
+                                claim(link.code)
+                            } catch (e: Exception) {
+                                Repo.api.session = before
+                                throw e
+                            }
+                            done()
                         }
                     }
                     TextButton(dismiss) { Text("Cancel") }

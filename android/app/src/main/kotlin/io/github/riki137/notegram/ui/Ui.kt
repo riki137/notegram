@@ -46,7 +46,7 @@ class Ui : ViewModel() {
         if (restored) return
         restored = true
         text.setTextAndPlaceCursorAtEnd(prefs.getString("draft", null).orEmpty())
-        prefs.getString("staged", null)?.let { staged += json.decodeFromString<List<FileInfo>>(it).filter { f -> Repo.original(f.id).exists() } }
+        prefs.getString("staged", null)?.let { staged += json.decodeFromString<List<FileInfo>>(it).filter { f -> Repo.original(f.id).exists() }.map(FileInfo::withKey) }
         Repo.tidy(staged.map { it.id })
     }
 

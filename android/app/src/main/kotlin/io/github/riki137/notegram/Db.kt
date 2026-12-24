@@ -44,6 +44,31 @@ class Db(context: Context) : SQLiteOpenHelper(context, "notegram.db", null, 1) {
         arrayOf("$time", "$limit"),
     ).use { c -> buildList { while (c.moveToNext()) add(json.decodeFromString<Message>(c.getString(0))) } }.asReversed()
 
+    fun get(id: String): Message? = readableDatabase.rawQuery("SELECT json FROM message WHERE id = ?", arrayOf(id))
+        .use { c -> if (c.moveToFirst()) json.decodeFromString<Message>(c.getString(0)) else null }
+
+    /** Links that still have no title. */
+    fun withoutPreview(): List<Message> = readableDatabase.rawQuery("""SELECT json FROM message WHERE deleted = 0 AND json LIKE '%"title":""%'""", null)
+        .use { c -> buildList { while (c.moveToNext()) add(json.decodeFromString<Message>(c.getString(0))) } }
+
+    // ponytail: reads all notes for every search. Keep an index if someone has enough of them to notice.
+    /** Newest first, with this phone's unsent changes. */
+    fun search(query: String, outbox: List<Op>): List<Message> {
+        val matches = matcher(query)
+        fun fits(m: Message) = matches((m.files.map { it.name } + m.body + m.preview?.title.orEmpty() + m.preview?.description.orEmpty()).joinToString("\n"))
+        val ids = outbox.mapTo(HashSet()) { it.id }
+        val changed = ArrayList<Message>()
+        val found = readableDatabase.rawQuery("SELECT json FROM message WHERE deleted = 0", null).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    val m = json.decodeFromString<Message>(c.getString(0))
+                    if (m.id in ids) changed += m else if (fits(m)) add(m)
+                }
+            }
+        }
+        return (found + overlay(changed, outbox).filter(::fits)).sortedByDescending { it.created_at }
+    }
+
     fun meta(key: String): Long? = readableDatabase.rawQuery("SELECT value FROM meta WHERE key = ?", arrayOf(key))
         .use { c -> if (c.moveToFirst()) c.getLong(0) else null }
 

@@ -1,8 +1,7 @@
-import { expect, type Page } from "@playwright/test";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { expect, type Browser, type Page } from "@playwright/test";
 import { networkInterfaces } from "node:os";
-import { test } from "./server";
+import { renderSVG } from "uqr";
+import { test, type Server } from "./server";
 
 const note = (p: Page) => p.getByLabel("Note", { exact: true });
 const bubbles = (p: Page) => p.locator("article");
@@ -62,24 +61,58 @@ test("a note reaches another device at once @phone", async ({ server, browser })
   await expect(note(pc)).toHaveValue("");
 });
 
-test("a single link turns into a block with its title @phone", async ({ server, browser }) => {
-  const site = createServer((_, res) => res.setHeader("Content-Type", "text/html").end("<title>Marmalade</title><meta name=description content='Seville oranges &amp; sugar'>"));
-  await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
-  const url = `http://127.0.0.1:${(site.address() as AddressInfo).port}/a`;
+/** The desktop app's page with a stand-in for its native part, which opens pages. */
+async function desktop(server: Server, browser: Browser, preview: (url: string) => unknown) {
+  const app = await (await browser.newContext()).newPage();
+  await app.exposeFunction("preview", preview);
+  await app.addInitScript(() => {
+    const invoke = async (command: string, args: { url: string }) => (command === "preview" ? (window as any).preview(args.url) : null);
+    (window as any).__TAURI__ = { core: { invoke }, event: { listen: async () => {} } };
+  });
+  await app.goto(server.url);
+  await app.getByLabel("Server address").fill(server.url);
+  await app.getByRole("button", { name: "Continue" }).click();
+  await server.signIn(app);
+  await note(app).waitFor();
+  return app;
+}
+
+test("a link sent from a browser gets its title from the desktop app @phone", async ({ server, browser }) => {
+  const url = "https://marmalade.example/a";
   const [pc, phone] = [await server.device(browser), await server.device(browser)];
+  await write(pc, "https://empty.example");
   await write(pc, url);
-  for (const p of [pc, phone]) {
-    await expect(p.getByRole("link")).toHaveText("MarmaladeSeville oranges & sugar127.0.0.1");
-    await expect(p.getByRole("link")).toHaveAttribute("href", url);
+  await expect(bubbles(phone)).toHaveCount(2);
+  await expect(phone.getByRole("link").last()).toHaveText(url);
+
+  const opened: string[] = [];
+  const pages: Record<string, unknown> = { [url]: { title: "Marmalade", description: "Seville oranges & sugar" } };
+  const app = await desktop(server, browser, (u) => (opened.push(u), pages[u] ?? null));
+  for (const p of [pc, phone, app]) {
+    await expect(p.getByRole("link").last()).toHaveText("MarmaladeSeville oranges & sugarmarmalade.example");
+    await expect(p.getByRole("link").last()).toHaveAttribute("href", url);
+    await expect(p.getByText("edited")).toHaveCount(0);
   }
-  await pc.getByRole("link").click({ button: "right" });
+  expect(server.disk().includes("Marmalade")).toBe(false);
+  await pc.getByRole("link").last().click({ button: "right" });
   await expect(pc.getByRole("menuitem")).toHaveText(["Copy link", "Edit", "Select", "Delete"]);
   await pc.keyboard.press("Escape");
+
+  // Sent while the app is open. Text around a link: no preview.
+  pages["https://www.jam.example"] = { title: "Jam", description: "" };
   await write(pc, `read ${url}`);
-  await expect(bubbles(phone).last()).toContainText(`read ${url}`);
+  await write(pc, "www.jam.example");
+  await expect(phone.getByRole("link").last()).toHaveText("Jamjam.example");
+  await expect(bubbles(phone).nth(2)).toContainText(`read ${url}`);
   await pc.getByText("read", { exact: false }).last().click({ button: "right", position: { x: 20, y: 10 } });
   await expect(pc.getByRole("menuitem", { name: "Copy text" })).toBeVisible();
-  site.close();
+  await pc.keyboard.press("Escape");
+
+  // Every page is opened once, also after the app starts again.
+  await app.reload();
+  await expect(app.getByRole("link").last()).toHaveText("Jamjam.example");
+  await write(pc, "https://last.example");
+  await expect.poll(() => opened).toEqual(["https://empty.example", url, "https://www.jam.example", "https://last.example"]);
 });
 
 test("pasted and dropped files arrive as an album and file cards", async ({ server, browser }) => {
@@ -108,7 +141,7 @@ test("pasted and dropped files arrive as an album and file cards", async ({ serv
 
   // The viewer shows the original, not the thumbnail.
   await phone.getByRole("button", { name: "Open p0.png" }).first().click();
-  const full = phone.getByRole("dialog").locator("img");
+  const full = phone.getByRole("dialog").locator('img[src^="blob:"]');
   await expect.poll(() => full.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1200);
   await phone.keyboard.press("ArrowRight");
   await phone.keyboard.press("Escape");
@@ -221,6 +254,52 @@ test("search steps through the matches in the chat @phone", async ({ server, bro
   await expect(bubbles(page).getByText("Môj IBAN")).toBeInViewport();
 });
 
+for (const storage of [true, false]) {
+  test(`search goes through all notes, ${storage ? "stored" : "without storage"}`, async ({ server, browser }) => {
+    await server.seed(260, (i) => (i ? `same ${i}.` : "oldest same"));
+    // Requests from a service worker can't be held back here.
+    const context = await browser.newContext({ serviceWorkers: "block" });
+    if (!storage) await context.addInitScript(() => Object.defineProperty(window, "indexedDB", { value: undefined }));
+    let arrive = () => {};
+    const arrived = new Promise<void>((r) => (arrive = r));
+    await context.route("**/api/messages?before=*", async (route) => {
+      await arrived;
+      await route.continue();
+    });
+    const page = await context.newPage();
+    await page.goto(server.url);
+    await server.signIn(page);
+    await expect(page.getByText("same 259.")).toBeVisible();
+    await page.getByRole("button", { name: "Search" }).click();
+    const input = page.getByRole("searchbox");
+    const count = page.locator("header [role=status]");
+    // While the older notes are on their way, it says so. Then it finds them by itself.
+    await input.fill("oldest");
+    await expect(page.getByText("Nothing found yet, older notes are still on their way")).toBeVisible();
+    await input.fill("same");
+    await expect(count).toHaveText("1 of 100+");
+    await page.getByRole("button", { name: "Older match" }).click();
+    arrive();
+    await expect(count).toHaveText("2 of 260");
+    await page.locator(".results").evaluate(async (l) => {
+      for (let i = 0; i < 10; i++) {
+        l.scrollTop = l.scrollHeight;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    });
+    await expect(page.locator(".results li")).toHaveCount(260);
+    await page.locator(".results button").last().click();
+    await expect(count).toHaveText("260 of 260");
+    await expect(bubbles(page).getByText("oldest same")).toBeInViewport();
+
+    // Also what the server doesn't have yet.
+    await context.setOffline(true);
+    await write(page, "unsent one");
+    await input.fill("unsent");
+    await expect(count).toHaveText("1 of 1");
+  });
+}
+
 test("a deleted match leaves the search", async ({ server, browser }) => {
   await server.seed(3, (i) => `same ${i}.`);
   const page = await server.device(browser);
@@ -251,7 +330,19 @@ test("opens with the latest messages before anything is loaded", async ({ server
   await server.seed(350, (i) => `message ${i}. ${"words ".repeat(i % 40)}`);
   const page = await server.device(browser);
   await expect(page.getByText("message 349.")).toBeVisible();
-  await page.waitForTimeout(600);
+  // All of the history has to be on the device before the server is stopped.
+  const complete = () =>
+    page.evaluate(
+      () =>
+        new Promise((done) => {
+          indexedDB.open("notegram").onsuccess = (e) => {
+            const db = (e.target as IDBOpenDBRequest).result;
+            db.transaction("meta").objectStore("meta").get("complete").onsuccess = (r) => (db.close(), done((r.target as IDBRequest).result));
+          };
+        }),
+    );
+  await expect.poll(complete).toBe(true);
+  await page.waitForTimeout(300); // the snapshot for the next start is written a moment later
   if (browserName === "chromium") {
     await page.evaluate(() => navigator.serviceWorker.ready);
     await server.stop(); // nothing can come from the network now
@@ -270,7 +361,7 @@ test("opens with the latest messages before anything is loaded", async ({ server
   await expect(async () => {
     await list.evaluate((l) => l.scrollTo(0, -l.scrollHeight));
     await expect(page.getByText("message 0.")).toBeAttached({ timeout: 100 });
-  }).toPass();
+  }).toPass({ timeout: 10_000 });
 });
 
 test("a new note doesn't move what you are reading", async ({ server, browser }) => {
@@ -301,9 +392,12 @@ test("a code from Settings signs in another device once", async ({ server, brows
   const page = await server.device(browser);
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: /^Devices/ }).click();
+  // Half of the code never leaves the page, so the test has to decide what is random.
+  await page.evaluate(() => (crypto.getRandomValues = (a: any) => a.fill(7)));
   const [res] = await Promise.all([page.waitForResponse("**/api/pair"), page.getByRole("button", { name: "Show code" }).click()]);
-  await expect(page.locator(".qr svg")).toBeVisible();
-  const { code } = await res.json();
+  const code = `${(await res.json()).code}.${"07".repeat(32)}`;
+  const drawn = renderSVG(`${server.url}/pair#${code}`, { border: 2 }).match(/ d="([^"]+)"/)![1];
+  await expect(page.locator(".qr svg path").last()).toHaveAttribute("d", drawn);
   const phone = await (await browser.newContext()).newPage();
   await phone.goto(`${server.url}/pair#${code}`);
   await phone.getByRole("button", { name: "Sign in" }).click();

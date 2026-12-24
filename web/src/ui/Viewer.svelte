@@ -1,7 +1,6 @@
 <script lang="ts">
-  import { fileUrl, thumbUrl } from "../lib/api";
-  import { blur, isVideo } from "../lib/media";
-  import { save } from "../lib/platform";
+  import { blur, isVideo, loadFile, loadThumb } from "../lib/media";
+  import { play, save } from "../lib/platform";
   import type { FileInfo } from "../lib/types";
   import { ui } from "../lib/ui.svelte";
   import Icon from "./Icon.svelte";
@@ -17,6 +16,26 @@
     if (next && at >= 0) (ui.viewing = next), (zoomed = false);
   }
   const show = (d: HTMLDialogElement) => d.showModal();
+
+  /** As large as the picture, so that nothing moves when the picture takes its place. */
+  const empty = (f: FileInfo) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${f.width}" height="${f.height}"/>`)}`;
+
+  /** The thumbnail is in the background until the original is here. */
+  const picture = (f: FileInfo) => (img: HTMLImageElement) => {
+    const urls: string[] = [];
+    let gone = false;
+    const use = (blob: Blob) => {
+      if (gone) throw new Error("closed");
+      urls.push(URL.createObjectURL(blob));
+      return urls.at(-1)!;
+    };
+    const small = f.has_thumb ? loadThumb(f).then(use) : Promise.resolve(blur(f.thumbhash));
+    small.then((url) => (img.style.backgroundImage = `url("${url}")`), () => {});
+    loadFile(f).then((b) => (img.src = use(b)), () => {});
+    // Not every browser can show every format, HEIC for example. The thumbnail always works.
+    img.onerror = () => f.has_thumb && void small.then((url) => (img.src = url), () => {});
+    return () => ((gone = true), urls.forEach((u) => URL.revokeObjectURL(u)));
+  };
 
   let start: Touch | undefined;
   function ontouchend(e: TouchEvent) {
@@ -46,12 +65,10 @@
     {#key f.id}
       {#if isVideo(f)}
         <!-- svelte-ignore a11y_media_has_caption, a11y_autoplay -->
-        <video src={fileUrl(f)} poster={f.has_thumb ? thumbUrl(f.id) : undefined} controls autoplay playsinline></video>
+        <video {@attach play(f)} poster={blur(f.thumbhash) || undefined} controls autoplay playsinline></video>
       {:else}
-        <!-- Not every browser can show every format, HEIC for example. The thumbnail always works. -->
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-        <img src={fileUrl(f)} alt={f.name} width={f.width} height={f.height} style:background-image="url({f.has_thumb ? thumbUrl(f.id) : blur(f.thumbhash)})" ondblclick={() => (zoomed = !zoomed)}
-          onerror={(e) => f.has_thumb && ((e.currentTarget as HTMLImageElement).src = thumbUrl(f.id))} />
+        <img src={empty(f)} alt={f.name} {@attach picture(f)} ondblclick={() => (zoomed = !zoomed)} />
       {/if}
     {/key}
   </div>

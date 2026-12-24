@@ -1,13 +1,22 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod preview;
+
+use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
 use std::{
     collections::HashSet,
     fs::File,
+    io::{Read, Write},
     path::{Path, PathBuf},
     sync::Mutex,
     time::{Duration, Instant},
 };
-use tauri::{ipc::Response, webview::PageLoadEvent, AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    http::{Request, Response as HttpResponse},
+    ipc::Response,
+    webview::PageLoadEvent,
+    AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder,
+};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
 
@@ -42,26 +51,118 @@ fn free_path(dir: &Path, name: &str) -> PathBuf {
         .expect("endless iterator")
 }
 
-fn download(url: &str, dir: &Path, name: &str) -> Result<PathBuf> {
-    if !url.starts_with("https://") && !url.starts_with("http://") {
-        return Err("Unsupported address".into());
+const FRAME: u64 = 64 * 1024;
+const SEALED_FRAME: u64 = FRAME + 16;
+
+/// A file on the server and what is needed to decrypt it. The format is described in web/src/lib/crypto.ts.
+#[derive(serde::Deserialize)]
+struct Source {
+    url: String,
+    key: String,
+    size: u64,
+    mime: String,
+    name: String,
+}
+
+impl Source {
+    /// Writes the part from `start` to `end`. Fails if anything was changed or is missing.
+    fn read(&self, start: u64, end: u64, out: &mut impl Write) -> Result<()> {
+        if !self.url.starts_with("https://") && !self.url.starts_with("http://") {
+            return Err("Unsupported address".into());
+        }
+        let end = end.min(self.size);
+        if start >= end {
+            return Ok(());
+        }
+        let first = start / FRAME;
+        let sealed_size = self.size + self.size.div_ceil(FRAME) * 16;
+        let last_byte = (end.div_ceil(FRAME) * SEALED_FRAME).min(sealed_size) - 1;
+        let range = format!("bytes={}-{last_byte}", first * SEALED_FRAME);
+        let body = ureq::get(&self.url).set("Range", &range).call().map_err(|e| e.to_string())?.into_reader();
+        self.decrypt(body, start, end, out)
     }
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let mut body = ureq::get(url).call().map_err(|e| e.to_string())?.into_reader();
-    let path = free_path(dir, name);
-    let written = File::create(&path).and_then(|mut f| std::io::copy(&mut body, &mut f));
-    if let Err(e) = written {
-        let _ = std::fs::remove_file(&path);
-        return Err(e.to_string());
+
+    /// `sealed` begins with the frame that contains `start`.
+    fn decrypt(&self, mut sealed: impl Read, start: u64, end: u64, out: &mut impl Write) -> Result<()> {
+        let cipher = Aes256Gcm::new(&key_from_hex(&self.key).ok_or("Invalid key")?.into());
+        let mut frame = Vec::with_capacity(SEALED_FRAME as usize);
+        for i in start / FRAME..end.div_ceil(FRAME) {
+            let at = i * FRAME;
+            let len = FRAME.min(self.size - at);
+            frame.clear();
+            sealed.by_ref().take(len + 16).read_to_end(&mut frame).map_err(|e| e.to_string())?;
+            let mut nonce = [0; 12];
+            nonce[8..].copy_from_slice(&u32::try_from(i).map_err(|e| e.to_string())?.to_be_bytes());
+            let plain = cipher.decrypt(&Nonce::from(nonce), &frame[..]).map_err(|_| "The file is damaged")?;
+            if plain.len() as u64 != len {
+                return Err("The file is not complete".into());
+            }
+            let part = start.saturating_sub(at) as usize..(end - at).min(len) as usize;
+            out.write_all(&plain[part]).map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
-    Ok(path)
+
+    fn download(&self, dir: &Path) -> Result<PathBuf> {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let path = free_path(dir, &self.name);
+        let mut file = File::create(&path).map_err(|e| e.to_string())?;
+        if let Err(e) = self.read(0, self.size, &mut file) {
+            let _ = std::fs::remove_file(&path);
+            return Err(e);
+        }
+        Ok(path)
+    }
+}
+
+fn key_from_hex(s: &str) -> Option<[u8; 32]> {
+    let mut key = [0; 32];
+    if s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    for (i, b) in key.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(key)
+}
+
+/// The first and last byte a player asks for with "bytes=0-" or "bytes=0-1", at most 4 MiB. It asks again for the rest.
+fn range(header: Option<&str>, size: u64) -> Option<(u64, u64)> {
+    let (from, to) = header.unwrap_or("bytes=0-").strip_prefix("bytes=")?.split_once('-')?;
+    let (from, to) = match (from, to) {
+        ("", n) => (size.checked_sub(n.parse().ok()?)?, size),
+        (n, "") => (n.parse().ok()?, size),
+        (a, b) => (a.parse().ok()?, b.parse::<u64>().ok()?.checked_add(1)?.min(size)),
+    };
+    (from < to).then(|| (from, to.min(from + 4 * 1024 * 1024) - 1))
+}
+
+/// Plays a video or a sound while it is downloading. The page puts the Source as JSON in the address.
+fn stream(request: Request<Vec<u8>>) -> Result<HttpResponse<Vec<u8>>> {
+    let path = request.uri().path().trim_start_matches('/');
+    let json = percent_encoding::percent_decode_str(path).decode_utf8().map_err(|e| e.to_string())?;
+    let file: Source = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+    if !file.mime.starts_with("video/") && !file.mime.starts_with("audio/") {
+        return Err("Not a video or a sound".into());
+    }
+    let header = request.headers().get("range").and_then(|h| h.to_str().ok());
+    let (from, to) = range(header, file.size).ok_or("Invalid range")?;
+    let mut body = Vec::with_capacity((to + 1 - from) as usize);
+    file.read(from, to + 1, &mut body)?;
+    HttpResponse::builder()
+        .status(206)
+        .header("Content-Type", &file.mime)
+        .header("Accept-Ranges", "bytes")
+        .header("Content-Range", format!("bytes {from}-{to}/{}", file.size))
+        .header("Content-Length", body.len())
+        .body(body)
+        .map_err(|e| e.to_string())
 }
 
 /// Saves to the Downloads folder and shows the file there.
 #[tauri::command(async)]
-fn save_file(app: AppHandle, url: String, name: String) -> Result<()> {
-    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
-    let path = download(&url, &dir, &name)?;
+fn save_file(app: AppHandle, file: Source) -> Result<()> {
+    let path = file.download(&app.path().download_dir().map_err(|e| e.to_string())?)?;
     // Not every Linux desktop can show a file in its folder. It is saved either way.
     let _ = app.opener().reveal_item_in_dir(path);
     Ok(())
@@ -69,9 +170,8 @@ fn save_file(app: AppHandle, url: String, name: String) -> Result<()> {
 
 /// Opens in the system's default app. The page only asks for this with documents and media.
 #[tauri::command(async)]
-fn open_file(app: AppHandle, url: String, name: String) -> Result<()> {
-    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("opened");
-    let path = download(&url, &dir, &name)?;
+fn open_file(app: AppHandle, file: Source) -> Result<()> {
+    let path = file.download(&app.path().app_cache_dir().map_err(|e| e.to_string())?.join("opened"))?;
     app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
@@ -81,6 +181,12 @@ fn open_link(app: AppHandle, url: String) -> Result<()> {
         return Err("Unsupported address".into());
     }
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// The title and description of a page, for a note that is only a link.
+#[tauri::command(async)]
+fn preview(url: String) -> Result<Option<preview::Preview>> {
+    preview::fetch(&url, preview::public_only)
 }
 
 #[tauri::command(async)]
@@ -212,7 +318,13 @@ fn main() {
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::all() - StateFlags::VISIBLE).build())
         .manage(Dropped::default())
         .manage(started)
-        .invoke_handler(tauri::generate_handler![save_file, open_file, open_link, read_file, clipboard_image, ready])
+        .invoke_handler(tauri::generate_handler![save_file, open_file, open_link, preview, read_file, clipboard_image, ready])
+        .register_asynchronous_uri_scheme_protocol("stream", |_, request, responder| {
+            std::thread::spawn(move || {
+                let failed = |_| HttpResponse::builder().status(400).body(Vec::new()).expect("a valid response");
+                responder.respond(stream(request).unwrap_or_else(failed));
+            });
+        })
         .setup(move |app| {
             if let Ok(dir) = app.path().app_cache_dir() {
                 let _ = std::fs::remove_dir_all(dir.join("opened"));
@@ -276,6 +388,46 @@ mod tests {
         assert_eq!(safe_name(".."), "file");
         assert_eq!(safe_name("Faktúra 1.pdf"), "Faktúra 1.pdf");
         assert!(free_path(Path::new("/nowhere"), "a/b").starts_with("/nowhere"));
+    }
+
+    /// The same file is in web/tests/crypto.spec.ts.
+    #[test]
+    fn files_are_decrypted_from_any_point() {
+        use sha2::{Digest, Sha256};
+        let plain: Vec<u8> = (0..150_000u32).map(|i| (i % 251) as u8).collect();
+        let cipher = Aes256Gcm::new(&[7; 32].into());
+        let mut sealed = Vec::new();
+        for (i, frame) in plain.chunks(FRAME as usize).enumerate() {
+            let mut nonce = [0; 12];
+            nonce[11] = i as u8;
+            sealed.extend(cipher.encrypt(&Nonce::from(nonce), frame).unwrap());
+        }
+        let hash: String = Sha256::digest(&sealed).iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(hash, "c74b51dc2e9c9501456dd003770d8dab3b8945c4c5717e387ad673d4b1b2ae53");
+
+        let file = |size| Source { url: String::new(), key: "07".repeat(32), size, mime: String::new(), name: String::new() };
+        let read = |size, sealed: &[u8], from: u64, to: u64| {
+            let mut out = Vec::new();
+            file(size).decrypt(&sealed[(from / FRAME * SEALED_FRAME) as usize..], from, to, &mut out).map(|()| out)
+        };
+        for (from, to) in [(0, 150_000), (0, 2), (65_535, 65_537), (65_536, 131_072), (149_999, 150_000)] {
+            assert_eq!(read(150_000, &sealed, from, to).unwrap(), plain[from as usize..to as usize], "{from}-{to}");
+        }
+        assert!(read(150_000, &sealed[..131_104], 0, 150_000).is_err()); // the last piece is missing
+        assert!(read(140_000, &sealed, 0, 140_000).is_err());
+        assert!(read(150_000, &sealed[SEALED_FRAME as usize..], 0, 10).is_err()); // pieces in another order
+    }
+
+    #[test]
+    fn ranges() {
+        assert_eq!(range(None, 10), Some((0, 9)));
+        assert_eq!(range(Some("bytes=0-1"), 10), Some((0, 1)));
+        assert_eq!(range(Some("bytes=4-99"), 10), Some((4, 9)));
+        assert_eq!(range(Some("bytes=-3"), 10), Some((7, 9)));
+        assert_eq!(range(Some("bytes=5-"), 1 << 30), Some((5, 4 * 1024 * 1024 + 4)));
+        for bad in ["bytes=10-", "bytes=5-4", "bytes=x-", "bytes=0-18446744073709551615", "items=0-1"] {
+            assert_eq!(range(Some(bad), 10), None, "{bad}");
+        }
     }
 
     #[cfg(target_os = "macos")]

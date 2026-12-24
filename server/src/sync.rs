@@ -2,7 +2,7 @@ use crate::{
     auth::User,
     db::{next_seq, now},
     files::{check_id, unlink},
-    preview, App, Error, Result,
+    App, Error, Result,
 };
 use axum::{
     body::Body,
@@ -20,12 +20,8 @@ const BATCH: usize = 200;
 
 /// A message as JSON, built by SQLite so rows go straight to the socket.
 const MESSAGE: &str = "json_object(
-  'id', m.id, 'thread_id', m.thread_id, 'body', m.body, 'created_at', m.created_at, 'edited_at', m.edited_at,
-  'deleted', json(iif(m.deleted_at IS NULL, 'false', 'true')), 'seq', m.seq, 'preview', json(m.preview),
-  'files', (SELECT json_group_array(json_object(
-      'id', f.id, 'name', f.name, 'mime', f.mime, 'size', f.size, 'width', f.width, 'height', f.height,
-      'duration', f.duration, 'thumbhash', f.thumbhash, 'has_thumb', json(iif(f.has_thumb, 'true', 'false'))
-    ) ORDER BY mf.position) FROM message_file mf JOIN file f ON f.id = mf.file_id WHERE mf.message_n = m.n))";
+  'id', m.id, 'thread_id', m.thread_id, 'data', m.data, 'created_at', m.created_at, 'edited_at', m.edited_at,
+  'deleted', json(iif(m.deleted_at IS NULL, 'false', 'true')), 'seq', m.seq)";
 
 fn json_response(body: String) -> Response {
     ([(header::CONTENT_TYPE, "application/json")], body).into_response()
@@ -37,8 +33,8 @@ fn one(tx: &Transaction, id: &str) -> Result<String> {
 
 #[derive(Deserialize)]
 pub struct NewMessage {
-    #[serde(default)]
-    body: String,
+    /// The text and what the files are, encrypted.
+    data: String,
     thread_id: Option<i64>,
     #[serde(default)]
     files: Vec<String>,
@@ -51,11 +47,10 @@ pub async fn put(
     Json(m): Json<NewMessage>,
 ) -> Result<Response> {
     check_id(&id)?;
-    if m.body.trim().is_empty() && m.files.is_empty() {
+    if m.data.is_empty() {
         return Err(Error::bad("The message is empty"));
     }
     let a = app.clone();
-    let (link, body) = (id.clone(), if m.files.is_empty() { m.body.clone() } else { String::new() });
     let json = app
         .run(move |db| {
             let tx = db.transaction()?;
@@ -71,29 +66,24 @@ pub async fn put(
                 )
                 .optional()?
                 .ok_or_else(|| Error::bad("Unknown thread"))?;
-            let mut search = m.body.clone();
             for file in &m.files {
-                let ready: Option<(String, u64)> = tx
+                let size: Option<i64> = tx
                     .query_row(
-                        "SELECT name, size FROM file WHERE id = ? AND user_id = ?
+                        "SELECT size FROM file WHERE id = ? AND user_id = ?
                          AND NOT EXISTS (SELECT 1 FROM message_file WHERE file_id = file.id)",
                         params![file, user.id],
-                        |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)),
+                        |r| r.get(0),
                     )
                     .optional()?;
-                match ready {
-                    Some((name, size)) if a.received(file) == size => {
-                        search.push('\n');
-                        search.push_str(&name);
-                    }
-                    _ => return Err(Error::conflict("files_missing")), // the client uploads them again
+                if size.is_none_or(|size| a.received(file) != size as u64) {
+                    return Err(Error::conflict("files_missing")); // the client uploads them again
                 }
             }
             let seq = next_seq(&tx, user.id)?;
             tx.execute(
-                "INSERT INTO message (id, user_id, thread_id, body, search, created_at, seq) VALUES (?1, ?2, ?3, ?4, ?5,
-                 max(?6, 1 + coalesce((SELECT max(created_at) FROM message WHERE user_id = ?2), 0)), ?7)",
-                params![id, user.id, thread, m.body, search, now(), seq],
+                "INSERT INTO message (id, user_id, thread_id, data, created_at, seq) VALUES (?1, ?2, ?3, ?4,
+                 max(?5, 1 + coalesce((SELECT max(created_at) FROM message WHERE user_id = ?2), 0)), ?6)",
+                params![id, user.id, thread, m.data, now(), seq],
             )?;
             let n = tx.last_insert_rowid();
             for (i, file) in m.files.iter().enumerate() {
@@ -105,7 +95,6 @@ pub async fn put(
         })
         .await?;
     app.changed.send_replace(());
-    preview::start(&app, user.id, link, body);
     Ok(json_response(json))
 }
 
@@ -115,7 +104,9 @@ fn owner(tx: &Transaction, id: &str) -> Result<Option<i64>> {
 
 #[derive(Deserialize)]
 pub struct Edit {
-    body: String,
+    data: String,
+    /// Set when a device adds a link preview to this version of the note. It's not an edit, and a newer version wins.
+    seq: Option<i64>,
 }
 
 pub async fn edit(
@@ -124,39 +115,29 @@ pub async fn edit(
     Path(id): Path<String>,
     Json(e): Json<Edit>,
 ) -> Result<Response> {
-    let (link, new) = (id.clone(), e.body.clone());
+    if e.data.is_empty() {
+        return Err(Error::bad("The message is empty"));
+    }
     let json = app
         .run(move |db| {
             let tx = db.transaction()?;
-            let (n, body, deleted, files): (i64, String, bool, Option<String>) = tx
-                .query_row(
-                    "SELECT n, body, deleted_at IS NOT NULL,
-                       (SELECT group_concat(f.name, char(10)) FROM message_file mf JOIN file f ON f.id = mf.file_id WHERE mf.message_n = n)
-                     FROM message WHERE id = ? AND user_id = ?",
-                    params![id, user.id],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-                )
-                .optional()?
-                .ok_or_else(Error::not_found)?;
-            if deleted || body == e.body {
-                return one(&tx, &id);
-            }
-            if e.body.trim().is_empty() && files.is_none() {
-                return Err(Error::bad("The message is empty"));
+            if owner(&tx, &id)? != Some(user.id) {
+                return Err(Error::not_found());
             }
             let seq = next_seq(&tx, user.id)?;
-            let search = format!("{}\n{}", e.body, files.unwrap_or_default());
-            tx.execute(
-                "UPDATE message SET body = ?, search = ?, preview = NULL, edited_at = ?, seq = ? WHERE n = ?",
-                params![e.body, search, now(), seq, n],
+            let changed = tx.execute(
+                "UPDATE message SET data = ?1, body = '', edited_at = iif(?2 IS NULL, ?3, edited_at), seq = ?4
+                 WHERE id = ?5 AND deleted_at IS NULL AND (?2 IS NULL OR seq = ?2)",
+                params![e.data, e.seq, now(), seq, id],
             )?;
             let json = one(&tx, &id)?;
-            tx.commit()?;
+            if changed == 1 {
+                tx.commit()?;
+            }
             Ok(json)
         })
         .await?;
     app.changed.send_replace(());
-    preview::start(&app, user.id, link, new);
     Ok(json_response(json))
 }
 
@@ -192,7 +173,7 @@ pub async fn delete(State(app): State<Arc<App>>, user: User, Path(id): Path<Stri
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let seq = next_seq(&tx, user.id)?;
         tx.execute(
-            "UPDATE message SET body = '', search = '', preview = NULL, deleted_at = ?, seq = ? WHERE id = ?",
+            "UPDATE message SET body = '', data = NULL, deleted_at = ?, seq = ? WHERE id = ?",
             params![now(), seq, id],
         )?;
         tx.commit()?;
@@ -207,32 +188,21 @@ pub async fn delete(State(app): State<Arc<App>>, user: User, Path(id): Path<Stri
 #[derive(Deserialize)]
 pub struct Page {
     before: Option<i64>,
-    #[serde(default)]
-    q: String,
 }
 
 /// History, newest first. `cursor` is read in the same snapshot, so following it with
 /// `/api/events?since=cursor` misses nothing.
 pub async fn list(State(app): State<Arc<App>>, user: User, Query(p): Query<Page>) -> Result<Response> {
-    let terms = fts_query(&p.q);
-    if !p.q.is_empty() && terms.is_empty() {
-        return Ok(json_response(r#"{"messages":[],"more":false}"#.into()));
-    }
     let body = app
         .run(move |db| {
             let tx = db.transaction()?;
             let cursor: i64 = tx.query_row("SELECT last_seq FROM user WHERE id = ?", [user.id], |r| r.get(0))?;
-            let matching = if terms.is_empty() {
-                "?3 = ''"
-            } else {
-                "m.n IN (SELECT rowid FROM message_fts WHERE message_fts MATCH ?3)"
-            };
             let rows = tx
                 .prepare(&format!(
-                    "SELECT {MESSAGE} FROM message m WHERE m.user_id = ?1 AND m.created_at < ?2 AND m.deleted_at IS NULL
-                     AND {matching} ORDER BY m.created_at DESC LIMIT 100"
+                    "SELECT {MESSAGE} FROM message m WHERE m.user_id = ?1 AND m.created_at < ?2 AND m.data IS NOT NULL
+                     ORDER BY m.created_at DESC LIMIT 100"
                 ))?
-                .query_map(params![user.id, p.before.unwrap_or(i64::MAX), terms], |r: &Row| r.get::<_, String>(0))?
+                .query_map(params![user.id, p.before.unwrap_or(i64::MAX)], |r: &Row| r.get::<_, String>(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(format!(
                 r#"{{"messages":[{}],"cursor":{cursor},"more":{}}}"#,
@@ -242,15 +212,6 @@ pub async fn list(State(app): State<Arc<App>>, user: User, Query(p): Query<Page>
         })
         .await?;
     Ok(json_response(body))
-}
-
-/// Every word must match, each as a prefix. Quoting keeps user input out of the FTS5 syntax.
-fn fts_query(q: &str) -> String {
-    q.split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(|w| format!("\"{w}\"*"))
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 struct Batch {
@@ -279,7 +240,8 @@ fn batch(db: &mut rusqlite::Connection, user: User, since: i64) -> Result<Option
         vec![]
     } else {
         tx.prepare_cached(&format!(
-            "SELECT {MESSAGE}, m.seq FROM message m WHERE m.user_id = ? AND m.seq > ? ORDER BY m.seq LIMIT {BATCH}"
+            "SELECT {MESSAGE}, m.seq FROM message m WHERE m.user_id = ? AND m.seq > ?
+             AND (m.data IS NOT NULL OR m.deleted_at IS NOT NULL) ORDER BY m.seq LIMIT {BATCH}"
         ))?
         .query_map([user.id, since], |r| {
             cursor = r.get(1)?;
@@ -333,14 +295,4 @@ pub async fn events(State(app): State<Arc<App>>, user: User, Query(Since { since
         Body::from_stream(stream),
     )
         .into_response()
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn fts_query_is_always_valid_syntax() {
-        assert_eq!(super::fts_query("  žltý kôň "), "\"žltý\"* \"kôň\"*");
-        assert_eq!(super::fts_query("a\"b OR (c*"), "\"a\"* \"b\"* \"OR\"* \"c\"*");
-        assert_eq!(super::fts_query("\"*()"), "");
-    }
 }

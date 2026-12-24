@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -110,6 +111,7 @@ fun Main(ui: Ui) {
     val stored by Repo.messages.collectAsState()
     val outbox by Repo.outbox.collectAsState()
     val online by Repo.online.collectAsState()
+    val complete by Repo.complete.collectAsState()
     // Newest first, because the list is laid out from the bottom.
     val messages = remember(stored, outbox) { overlay(stored, outbox).asReversed() }
     // Not saved: opening the app always starts at the newest message.
@@ -117,7 +119,6 @@ fun Main(ui: Ui) {
     val query = remember { TextFieldState() }
     var searching by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<Message>?>(null) }
-    var searchFailed by remember { mutableStateOf(false) }
     /** The match being shown, 0 is the newest. */
     var at by remember { mutableIntStateOf(0) }
     /** The list of matches is open. */
@@ -132,6 +133,7 @@ fun Main(ui: Ui) {
         results.orEmpty().mapNotNull { m -> here[m.id] ?: m.takeIf { it.created_at < oldest } }
     }
     val index = minOf(at, found.lastIndex)
+    val current by rememberUpdatedState(found.getOrNull(index)?.id)
 
     fun closeSearch() {
         searching = false
@@ -172,7 +174,7 @@ fun Main(ui: Ui) {
             // loading
         }
         val i = position()
-        if (i < 0) return say(context, "This note is still on its way to this phone")
+        if (i < 0) return
         withTimeoutOrNull(1000) { snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > i } }
         withFrameNanos { } // the padding for the list of matches is there now
         list.scrollToItem(i, -list.layoutInfo.viewportSize.height / if (listing) 6 else 3)
@@ -225,7 +227,9 @@ fun Main(ui: Ui) {
     }
     LaunchedEffect(searching) {
         if (!searching) return@LaunchedEffect
-        snapshotFlow { query.text.trim().toString() }.distinctUntilChanged().collect { q ->
+        var shown = ""
+        // Searches again when the last of the older notes arrives.
+        snapshotFlow { query.text.trim().toString() to complete }.distinctUntilChanged().collect { (q, _) ->
             // collect waits for each search to finish, so results can't arrive out of order.
             if (q.isEmpty()) {
                 results = null
@@ -233,18 +237,16 @@ fun Main(ui: Ui) {
             }
             delay(150)
             if (q != query.text.trim().toString()) return@collect
-            try {
-                val newest = Repo.search(q)
-                results = newest
-                searchFailed = false
-                listing = true
-                go(0, newest)
-            } catch (e: Exception) {
-                explain(e)
-                results = emptyList()
-                searchFailed = true
-                listing = true
+            val newest = Repo.search(q)
+            val same = if (q == shown && results != null) newest.indexOfFirst { it.id == current } else -1
+            results = newest
+            shown = q
+            if (same >= 0) {
+                at = same
+                return@collect
             }
+            listing = true
+            go(0, newest)
         }
     }
 
@@ -277,8 +279,7 @@ fun Main(ui: Ui) {
                 SearchField(query, Modifier.weight(1f), { listing = true }) { pick(maxOf(0, index)) }
                 if (found.isNotEmpty()) {
                     IconButton({ go(index + 1) }, enabled = index < found.lastIndex) { Icon(Icons.older.value, "Older match") }
-                    // ponytail: the server returns the newest 100 matches. Load more with `before` if anyone steps through that many.
-                    Text("${index + 1} of ${found.size}${if (results?.size == 100) "+" else ""}", color = c.quiet, fontSize = 14.sp, maxLines = 1)
+                    Text("${index + 1} of ${found.size}${if (complete) "" else "+"}", color = c.quiet, fontSize = 14.sp, maxLines = 1)
                     IconButton({ go(index - 1) }, enabled = index > 0) { Icon(Icons.newer.value, "Newer match") }
                 } else {
                     IconButton(::goToDay) { Icon(Icons.calendar.value, "Go to a date") }
@@ -305,7 +306,7 @@ fun Main(ui: Ui) {
                     containerColor = c.bar, contentColor = c.ink,
                 ) { Icon(Icons.down.value, "Go to the newest message") }
             }
-            if (covered) Matches(found, index, query.text.toString(), searchFailed, ::pick)
+            if (covered) Matches(found, index, query.text.toString(), complete, ::pick)
         }
         Composer(ui) { scope.launch { list.scrollToItem(0) } }
     }
@@ -396,7 +397,7 @@ private fun Connecting() {
 
 /** The matches over the top of the chat, one line each. */
 @Composable
-private fun Matches(found: List<Message>, index: Int, query: String, failed: Boolean, pick: (Int) -> Unit) {
+private fun Matches(found: List<Message>, index: Int, query: String, complete: Boolean, pick: (Int) -> Unit) {
     val c = LocalPalette.current
     val context = LocalContext.current
     val rows = rememberLazyListState()
@@ -408,7 +409,7 @@ private fun Matches(found: List<Message>, index: Int, query: String, failed: Boo
         val shape = RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp)
         Box(Modifier.widthIn(max = 760.dp).fillMaxWidth().shadow(6.dp, shape).background(c.bar, shape)) {
             if (found.isEmpty()) {
-                Text(if (failed) "Search needs a connection to the server." else "Nothing found", Modifier.padding(16.dp, 14.dp), c.quiet)
+                Text(if (complete) "Nothing found" else "Nothing found yet, older notes are still on their way to this phone.", Modifier.padding(16.dp, 14.dp), c.quiet)
             }
             LazyColumn(Modifier.heightIn(max = this@BoxWithConstraints.maxHeight * .45f), rows) {
                 itemsIndexed(found, { _, m -> m.id }) { i, m ->
@@ -422,6 +423,7 @@ private fun Matches(found: List<Message>, index: Int, query: String, failed: Boo
                         Text(remember(m.created_at) { (if (DateUtils.isToday(m.created_at)) DateFormat.getTimeFormat(context) else DateFormat.getDateFormat(context)).format(Date(m.created_at)) }, color = c.quiet, fontSize = 13.sp, maxLines = 1)
                     }
                 }
+                if (found.isNotEmpty() && !complete) item { Text("Older notes are still on their way to this phone.", Modifier.padding(16.dp, 14.dp), c.quiet) }
             }
         }
     }
