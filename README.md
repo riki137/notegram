@@ -1,17 +1,14 @@
-<p align="center"><img src="assets/icon.svg" width="112" alt=""></p>
-<h1 align="center">Notegram</h1>
+<p align="center"><img src="assets/hero.webp" width="100%" alt="Notegram. Write it on the PC, read it on the phone. The same notes on a laptop and on a phone: photos from a trip, a boarding pass, a docker command and a shopping list"></p>
+
 <p align="center">Telegram's Saved Messages, on your own server.<br>Notes, photos, videos and files, on every device you have.</p>
 
 <p align="center">
-  <a href="https://github.com/riki137/notegram/releases/latest"><img src="https://img.shields.io/github/v/release/riki137/notegram?label=release&color=F6B21B&labelColor=1C2326" alt="Latest release"></a>
-  <a href="https://github.com/riki137/notegram/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/riki137/notegram/ci.yml?branch=main&label=tests&labelColor=1C2326" alt="Tests"></a>
-  <a href="https://github.com/riki137/notegram/pkgs/container/notegram"><img src="https://img.shields.io/badge/docker_image-3_MB-F6B21B?labelColor=1C2326&logo=docker&logoColor=white" alt="Docker image: 3 MB"></a>
-  <a href="scripts/memory.sh"><img src="https://img.shields.io/badge/server_RAM-under_4_MB-F6B21B?labelColor=1C2326" alt="Server RAM: under 4 MB"></a>
-  <a href="#native-on-android"><img src="https://img.shields.io/badge/Android-native_Kotlin-F6B21B?labelColor=1C2326&logo=android&logoColor=white" alt="Android: native Kotlin"></a>
+  <a href="https://github.com/riki137/notegram/releases/latest"><img src="https://img.shields.io/github/v/release/riki137/notegram?label=release&color=F6B21B&labelColor=1C2326" alt="Latest release"></a>&nbsp;
+  <a href="https://github.com/riki137/notegram/pkgs/container/notegram"><img src="https://img.shields.io/badge/docker_image-3_MB-F6B21B?labelColor=1C2326" alt="Docker image: 3 MB"></a>&nbsp;
+  <a href="scripts/memory.sh"><img src="https://img.shields.io/badge/server_RAM-under_4_MB-F6B21B?labelColor=1C2326" alt="Server RAM: under 4 MB"></a>&nbsp;
+  <a href="#native-on-android"><img src="https://img.shields.io/badge/Android-native_Kotlin-F6B21B?labelColor=1C2326" alt="Android: native Kotlin"></a>&nbsp;
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-F6B21B?labelColor=1C2326" alt="License: GPL-3.0"></a>
 </p>
-
-<p align="center"><img src="assets/hero.webp" width="100%" alt="The same notes in Notegram on a laptop and on a phone: photos from a trip, a boarding pass, a docker command and a shopping list"></p>
 
 ## Small and fast
 
@@ -40,7 +37,7 @@ Write on a plane, it's sent when you land. An upload that breaks at 80% continue
 Paste a screenshot, drop a pile of files, pick from the emoji panel. Photos make albums, videos, GIFs and animated WebP play in the chat. PDF, HTML, APK or anything else is a file you can open or save. There's search, editing, `inline code` and code blocks too.
 
 ### Native on Android
-Kotlin and Jetpack Compose, not a website in a box. It's in the system share menu, so anything on the phone is two taps from your notes. The whole app is 5 MB.
+Kotlin and Jetpack Compose, not a website in a box. It's in the system share menu, so you can send it anything from other apps. The whole app is 5 MB.
 
 ### Ready before you click
 On Windows and macOS it starts hidden when you log in, so it opens instantly. To turn that off: Settings, Apps, Startup on Windows, or System Settings, General, Login Items on macOS.
