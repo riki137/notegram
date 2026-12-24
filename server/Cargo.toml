@@ -3,7 +3,7 @@ name = "notegram"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-only"
-description = "Tiny self-hosted server for your saved messages"
+description = "Tiny self-hosted server for notes to yourself"
 
 [dependencies]
 argon2 = "0.5"
