@@ -93,9 +93,9 @@ test("pasted and dropped files arrive as an album and file cards", async ({ serv
   await expect(phone.getByRole("dialog")).toHaveCount(0);
 
   // Deleting a message on one device removes it on the other.
-  phone.on("dialog", (d) => d.accept());
   await bubbles(phone).nth(2).click({ button: "right" });
   await phone.getByRole("menuitem", { name: "Delete" }).click();
+  await phone.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
   await expect(bubbles(pc)).toHaveCount(2);
 });
 
@@ -187,6 +187,7 @@ test("a new note doesn't move what you are reading", async ({ server, browser })
 test("a code from Settings signs in another device once", async ({ server, browser }) => {
   const local = await server.device(browser);
   await local.getByRole("button", { name: "Settings" }).click();
+  await local.getByRole("button", { name: /^Devices/ }).click();
   await expect(local.getByText("only works on this computer")).toBeVisible();
   await expect(local.getByRole("button", { name: "Show code" })).toHaveCount(0);
 
@@ -194,6 +195,7 @@ test("a code from Settings signs in another device once", async ({ server, brows
   server.host = Object.values(networkInterfaces()).flat().find((i) => i!.family === "IPv4" && !i!.internal)!.address;
   const page = await server.device(browser);
   await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: /^Devices/ }).click();
   const [res] = await Promise.all([page.waitForResponse("**/api/pair"), page.getByRole("button", { name: "Show code" }).click()]);
   await expect(page.locator(".qr svg")).toBeVisible();
   const { code } = await res.json();
@@ -202,6 +204,55 @@ test("a code from Settings signs in another device once", async ({ server, brows
   await phone.getByRole("button", { name: "Sign in" }).click();
   await expect(note(phone)).toBeVisible();
   expect(new URL(phone.url()).pathname).toBe("/");
+  // The computer notices, without being asked.
+  await expect(page.getByRole("status").filter({ hasText: "is signed in" })).toBeInViewport();
+  await expect(page.locator(".qr")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Sign out ./ })).toHaveCount(2);
+});
+
+test("people, passwords and devices are managed in Settings @phone", async ({ server, browser }) => {
+  const other = await server.device(browser);
+  const page = await server.device(browser);
+  const ask = page.getByRole("alertdialog");
+  // What is said has to be readable, not hidden behind the open settings.
+  const said = async (text: string) => {
+    const toast = page.getByText(text);
+    await expect(toast).toBeInViewport();
+    expect(await toast.evaluate((t) => !!t.closest("dialog[open]"))).toBe(true);
+  };
+  await page.getByRole("button", { name: "Settings" }).click();
+
+  await page.getByRole("button", { name: "People" }).click();
+  await page.getByRole("button", { name: "Add person" }).click();
+  await page.getByLabel("Name").fill("Jana");
+  await page.getByLabel("Password, at least").fill("password2");
+  await page.getByRole("button", { name: "Add person" }).click();
+  await said("Added Jana");
+  await page.getByRole("button", { name: "Remove Jana" }).click();
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByText("Jana", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Remove Jana" }).click();
+  await ask.getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByText("Jana", { exact: true })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Change password" }).click();
+  await page.getByLabel("Current password").fill("wrong");
+  await page.getByLabel("New password").fill("password3");
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(page.getByRole("alert")).toHaveText("The current password is wrong");
+  await expect(page.getByRole("alert")).toBeInViewport();
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  await page.getByRole("button", { name: /^Devices/ }).click();
+  await page.getByRole("button", { name: /^Sign out ./ }).click();
+  await page.keyboard.press("Escape"); // only closes the question
+  await page.getByRole("button", { name: /^Sign out ./ }).click();
+  await ask.getByRole("button", { name: "Sign out" }).click();
+  await expect(other.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("text and files from the share menu land in the composer", async ({ server, browser, browserName }) => {

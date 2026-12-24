@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Changed
+- Settings have separate pages for devices, people and the password
+- the code for signing in another device disappears once it's used, and says which device signed in
+- signing out another device asks first
+- new passwords can be shown while typing
+
+### Fixed
+- macOS app: deleting messages and removing people did nothing
+- messages in Settings were hidden behind it, and errors could be out of view
+- dragging the scrollbar could close Settings
+- the arrow in the send button was off center
+- Android: the menu for adding files was too high above its button, and closed the keyboard
+- Android: the text field changed its height with the first letter when the system font is larger
+
 ## [0.1.0] - 2026-12-24
 
 ### Added

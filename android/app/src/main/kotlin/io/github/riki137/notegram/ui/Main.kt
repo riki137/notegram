@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,27 +58,26 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.riki137.notegram.ApiException
 import io.github.riki137.notegram.FileInfo
-import io.github.riki137.notegram.Message
 import io.github.riki137.notegram.Kind
+import io.github.riki137.notegram.Message
 import io.github.riki137.notegram.Repo
 import io.github.riki137.notegram.openFile
 import io.github.riki137.notegram.overlay
+import java.io.IOException
+import java.util.Calendar
+import kotlin.math.max
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.IOException
-import java.util.Calendar
-import kotlin.math.max
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -325,7 +325,7 @@ private fun SearchField(query: TextFieldState, modifier: Modifier) {
     BasicTextField(
         query,
         modifier.focusRequester(focus).padding(end = 8.dp).background(c.field, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 9.dp),
-        textStyle = TextStyle(c.ink, 16.sp),
+        textStyle = LocalTextStyle.current.merge(color = c.ink, fontSize = 16.sp),
         cursorBrush = SolidColor(c.link),
         lineLimits = TextFieldLineLimits.SingleLine,
         decorator = { field ->
