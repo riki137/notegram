@@ -1,3 +1,7 @@
+import com.android.tools.profgen.ArtProfile
+import com.android.tools.profgen.ArtProfileSerializer
+import com.android.tools.profgen.MetadataVersion
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -60,4 +64,29 @@ dependencies {
     implementation("io.nayuki:qrcodegen:1.8.0")
     testImplementation("junit:junit:4.13.2")
     baselineProfile(project(":baselineprofile"))
+}
+
+/**
+ * Android 15 and newer compile an app while installing it when its profile is at assets/art-profile/baseline.prof.
+ * The Android plugin only writes it for the Play Store and ProfileInstaller, which leaves a downloaded APK slow until
+ * the phone optimizes apps overnight. This is the same profile in the format the installer reads.
+ */
+abstract class InstallProfile : DefaultTask() {
+    @get:InputFiles
+    abstract val compiled: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun convert() {
+        fun read(name: String) = ArtProfile(compiled.asFileTree.single { it.name == name })!!
+        val out = assets.file("art-profile/baseline.prof").get().asFile.apply { parentFile.mkdirs() }
+        out.outputStream().use { read("baseline.prof").addMetadata(read("baseline.profm"), MetadataVersion.V_002).save(it, ArtProfileSerializer.V0_1_5_S) }
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
+    val task = tasks.register<InstallProfile>("installProfile") { compiled.from(tasks.named { it == "compileReleaseArtProfile" }) }
+    variant.sources.assets!!.addGeneratedSourceDirectory(task, InstallProfile::assets)
 }
