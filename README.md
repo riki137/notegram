@@ -34,6 +34,8 @@ Download from [Releases](https://github.com/riki137/notegram/releases/latest). T
 | Android 10+ | `.apk` | Native, no webview |
 | iPhone | | Open your server in Safari, Share, Add to Home Screen. Needs HTTPS |
 
+On Windows and macOS it starts hidden when you log in, so it opens instantly. To turn that off: Settings, Apps, Startup on Windows, or System Settings, General, Login Items on macOS.
+
 There is no auto-update yet.
 
 ## HTTPS

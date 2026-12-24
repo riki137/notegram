@@ -149,11 +149,57 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// macOS starts everything in ~/Library/LaunchAgents at login. This entry opens the app without its window.
+#[cfg(target_os = "macos")]
+fn login_item(exe: &str) -> String {
+    let exe = exe.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>io.github.riki137.notegram</string>
+  <key>AssociatedBundleIdentifiers</key><string>io.github.riki137.notegram</string>
+  <key>ProgramArguments</key><array><string>{exe}</string><string>--hidden</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>ProcessType</key><string>Interactive</string>
+</dict>
+</plist>
+"#
+    )
+}
+
+/// Added once, the first time the app runs from an Applications folder. Whoever deletes the file or turns it off in
+/// System Settings won't get it back.
+#[cfg(target_os = "macos")]
+fn start_at_login(app: &tauri::App) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let exe = std::env::current_exe()?;
+    let home = app.path().home_dir()?;
+    if !exe.starts_with("/Applications") && !exe.starts_with(home.join("Applications")) {
+        return Ok(());
+    }
+    let agents = home.join("Library/LaunchAgents");
+    let plist = agents.join("io.github.riki137.notegram.plist");
+    let added = app.path().app_data_dir()?.join("login-item-added");
+    let wanted = login_item(exe.to_str().ok_or("path is not UTF-8")?);
+    // An entry that is still there follows the app when it moves between the two folders.
+    let write = if added.exists() { std::fs::read_to_string(&plist).is_ok_and(|now| now != wanted) } else { true };
+    if write {
+        std::fs::create_dir_all(&agents)?;
+        std::fs::create_dir_all(app.path().app_data_dir()?)?;
+        std::fs::write(&plist, wanted)?;
+        std::fs::write(&added, "")?;
+    }
+    Ok(())
+}
+
 fn main() {
     let started = Started(Instant::now());
     // The Windows installer runs this once. The slowest parts of the first launch, reading the webview from the disk
     // and creating its profile, are then over before anyone opens the app.
     let warm = std::env::args().any(|a| a == "--warm");
+    // Started by the system at login. The window is ready but not shown until someone opens the app.
+    let hidden = std::env::args().any(|a| a == "--hidden");
     if warm {
         std::thread::spawn(|| {
             std::thread::sleep(Duration::from_secs(30));
@@ -175,7 +221,7 @@ fn main() {
                 .title("Notegram")
                 .inner_size(480.0, 760.0)
                 .min_inner_size(320.0, 400.0)
-                .visible(!warm)
+                .visible(!warm && !hidden)
                 .on_page_load(move |window, page| {
                     if warm && page.event() == PageLoadEvent::Finished {
                         window.app_handle().exit(0);
@@ -188,6 +234,10 @@ fn main() {
             #[cfg(feature = "tray")]
             if !warm {
                 tray(app)?;
+            }
+            #[cfg(target_os = "macos")]
+            if let Err(e) = start_at_login(app) {
+                eprintln!("Notegram won't start at login: {e}");
             }
             Ok(())
         })
@@ -224,5 +274,19 @@ mod tests {
         assert_eq!(safe_name(".."), "file");
         assert_eq!(safe_name("Faktúra 1.pdf"), "Faktúra 1.pdf");
         assert!(free_path(Path::new("/nowhere"), "a/b").starts_with("/nowhere"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn login_item_is_a_valid_plist() {
+        let file = std::env::temp_dir().join(format!("notegram-{}.plist", std::process::id()));
+        std::fs::write(&file, login_item("/Applications/A & <B>.app/Contents/MacOS/notegram")).unwrap();
+        let out = std::process::Command::new("plutil")
+            .args(["-extract", "ProgramArguments.0", "raw"])
+            .arg(&file)
+            .output()
+            .unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "/Applications/A & <B>.app/Contents/MacOS/notegram");
     }
 }
