@@ -20,6 +20,8 @@ export interface Message {
   /** The account's change number. Absent while the message only exists on this device. */
   seq?: number;
   files: FileInfo[];
+  /** Only when the body is a single link. The server adds it a moment after the message is saved. */
+  preview?: { url: string; title: string; description: string } | null;
 }
 
 /** A change waiting to reach the server. */

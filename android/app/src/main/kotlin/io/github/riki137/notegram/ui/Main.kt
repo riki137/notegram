@@ -284,7 +284,7 @@ private fun Menu(ui: Ui, m: Message, file: FileInfo?, sent: Boolean, open: (File
     DropdownMenu(true, { ui.menu = null }) {
         val target = file ?: m.files.singleOrNull()
         val link = remember(m.body) { Regex("""https?://[^\s<>"]+""").find(m.body)?.value?.let(::trimLink) }
-        if (m.body.isNotEmpty()) Item(Icons.copy, "Copy text", choose { copy(context, m.body) })
+        if (m.body.isNotEmpty()) Item(Icons.copy, if (link == m.body) "Copy link" else "Copy text", choose { copy(context, m.body) })
         if (link != null && link != m.body) Item(Icons.copy, "Copy link", choose { copy(context, link) })
         if (sent && target != null) {
             Item(Icons.file, "Open", choose { open(target) })

@@ -37,6 +37,7 @@ impl Server {
         let child = Command::new(env!("CARGO_BIN_EXE_notegram"))
             .env("NOTEGRAM_DATA", dir)
             .env("NOTEGRAM_PORT", port.to_string())
+            .env("NOTEGRAM_PREVIEW_PRIVATE", "1")
             .stdout(Stdio::null())
             .spawn()
             .unwrap();
@@ -250,6 +251,50 @@ fn messages_edit_delete_page_and_search() {
 
     // A client that is ahead of the server (restored backup) is told to start over.
     assert_eq!(me.events(9999).unwrap().next().unwrap()["reset"], true);
+}
+
+/// Answers every request with the same page, after a moment.
+fn site(page: &'static str) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    spawn(move || {
+        for mut tcp in listener.incoming().flatten() {
+            let _ = tcp.read(&mut [0; 4096]);
+            sleep(Duration::from_millis(300));
+            let _ = write!(tcp, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n{page}");
+        }
+    });
+    url
+}
+
+#[test]
+fn a_single_link_gets_a_preview() {
+    let server = Server::start();
+    let me = server.client("/api/setup", "me");
+    let url = site("<title>Marmalade</title><meta name=description content='Seville oranges'>");
+    let mut events = me.events(0).unwrap().flat_map(|b| b["messages"].as_array().unwrap().clone());
+
+    let id = me.send(&url);
+    let plain = events.next().unwrap();
+    assert_eq!((&plain["id"], &plain["preview"]), (&json!(id), &Value::Null));
+    let done = events.next().unwrap();
+    assert_eq!(done["preview"], json!({ "url": url, "title": "Marmalade", "description": "Seville oranges" }));
+    assert_eq!((&done["id"], &done["body"], &done["edited_at"]), (&json!(id), &json!(url), &Value::Null));
+    assert_eq!(me.list("?q=marm").len(), 1, "found by the title");
+
+    // Text around the link: no preview, and the old one is gone.
+    let path = format!("/api/messages/{id}");
+    assert_eq!(me.call("PATCH", &path, json!({ "body": format!("read {url}") })).1["preview"], Value::Null);
+    assert_eq!(me.list("?q=marm").len(), 0);
+
+    // Edited and deleted while the page was still loading: neither gets a preview.
+    let (edited, deleted) = (me.send(&url), me.send(&url));
+    assert_eq!(me.call("PATCH", &format!("/api/messages/{edited}"), json!({ "body": "changed" })).0, 200);
+    assert_eq!(me.call("DELETE", &format!("/api/messages/{deleted}"), Value::Null).0, 204);
+    sleep(Duration::from_millis(1000));
+    let left = me.list("");
+    assert_eq!(left.len(), 2);
+    assert!(left.iter().all(|m| m["preview"].is_null()));
 }
 
 #[test]

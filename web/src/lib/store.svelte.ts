@@ -28,7 +28,7 @@ class Store {
       if (!ops) list.push(m);
       else if (!ops.some((o) => o.kind === "delete")) {
         const edit = ops.findLast((o) => o.kind === "edit");
-        list.push(edit ? { ...m, body: edit.body, edited_at: edit.created_at } : m);
+        list.push(edit ? { ...m, body: edit.body, edited_at: edit.created_at, preview: null } : m);
       }
     }
     for (const o of this.outbox) {

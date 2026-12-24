@@ -16,7 +16,7 @@
     const sent = !store.pending(m.id);
     const link = /https?:\/\/[^\s<>"]+/.exec(m.body)?.[0];
     const list: [IconName, string, () => unknown, boolean?][] = [];
-    if (m.body) list.push(["copy", "Copy text", async () => (await copy(m.body), ui.say("Copied"))]);
+    if (m.body) list.push(["copy", link === m.body ? "Copy link" : "Copy text", async () => (await copy(m.body), ui.say("Copied"))]);
     if (link && link !== m.body) list.push(["copy", "Copy link", async () => (await copy(link), ui.say("Copied"))]);
     if (sent && target) {
       if (isVisual(target) && !isVideo(target) && navigator.clipboard && "ClipboardItem" in window)

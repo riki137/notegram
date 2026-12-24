@@ -33,6 +33,9 @@ class LogicTest {
             listOf(op(1, Kind.Create, "c", "first"), op(2, Kind.Edit, "a", "edited"), op(3, Kind.Delete, "b"), op(4, Kind.Edit, "c", "second")),
         )
         assertEquals(listOf("a" to "edited", "c" to "second"), shown.map { it.id to it.body })
+        // The preview belongs to the link that was there before.
+        val link = message("a", 1).copy(preview = Preview("https://a.b", "A", ""))
+        assertEquals(null, overlay(listOf(link), listOf(op(1, Kind.Edit, "a", "edited"))).single().preview)
         // Saved by the server, and still in the outbox for a moment: shown once.
         assertEquals(listOf("a", "b"), overlay(have, listOf(op(1, Kind.Create, "b"))).map { it.id })
     }
