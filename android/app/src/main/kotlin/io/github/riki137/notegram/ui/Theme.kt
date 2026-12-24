@@ -67,12 +67,13 @@ fun Theme(content: @Composable () -> Unit) {
 
 /** The same drawings as web/src/ui/Icon.svelte. */
 object Icons {
-    val send = icon("M4 12 20 4l-5 16-3.5-6.5zM11.5 13.5 20 4")
+    val send = icon("M2.5 13 18.5 5l-5 16-3.5-6.5zM10 14.5 18.5 5")
     val attach = icon("m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L14.5 7")
     val search = icon("M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13M20 20l-4.8-4.8")
     val settings = icon("M4 7h9M17 7h3M4 17h3M11 17h9M15 9.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4M9 19.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4")
     val close = icon("M6 6l12 12M18 6 6 18")
     val back = icon("M19 12H5M11 6l-6 6 6 6")
+    val next = icon("M9 6l6 6-6 6")
     val down = icon("M12 5v14M6 13l6 6 6-6")
     val check = icon("m5 12.5 4.5 4.5L19 7.5")
     val clock = icon("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M12 7v5l3 2")

@@ -1,108 +1,142 @@
-<p align="center"><img src="assets/hero.webp" width="100%" alt="Notegram. Write it on the PC, read it on the phone. The same notes on a laptop and on a phone: photos from a trip, a boarding pass, a docker command and a shopping list"></p>
+<p align="center"><img src="assets/hero.webp" width="100%" alt="Notegram, a self-hosted notes app. The same chat with notes, photos and files is open on a laptop and on an Android phone"></p>
 
-<p align="center">A chat with yourself, on your own server.<br>Notes, photos, videos and files, on every device you have.</p>
+<h1 align="center">A self-hosted notes app that works like a chat with yourself</h1>
 
 <p align="center">
   <a href="https://github.com/riki137/notegram/releases/latest"><img src="https://img.shields.io/github/v/release/riki137/notegram?label=release&color=F6B21B&labelColor=1C2326" alt="Latest release"></a>&nbsp;
   <a href="https://github.com/riki137/notegram/pkgs/container/notegram"><img src="https://img.shields.io/badge/docker_image-3_MB-F6B21B?labelColor=1C2326" alt="Docker image: 3 MB"></a>&nbsp;
-  <a href="scripts/memory.sh"><img src="https://img.shields.io/badge/server_RAM-under_4_MB-F6B21B?labelColor=1C2326" alt="Server RAM: under 4 MB"></a>&nbsp;
-  <a href="#native-on-android"><img src="https://img.shields.io/badge/Android-native_Kotlin-F6B21B?labelColor=1C2326" alt="Android: native Kotlin"></a>&nbsp;
+  <a href="#how-small-and-fast-is-it"><img src="https://img.shields.io/badge/server_RAM-~3_MB-F6B21B?labelColor=1C2326" alt="Server RAM: about 3 MB"></a>&nbsp;
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-F6B21B?labelColor=1C2326" alt="License: GPL-3.0"></a>
 </p>
 
-## Small and fast
+<p align="center">
+  <a href="#install-the-server-with-docker">Install</a> ·
+  <a href="#download-the-apps">Download the apps</a> ·
+  <a href="#questions">Questions</a>
+</p>
 
-<table align="center">
-  <tr>
-    <td align="center" width="25%"><h3>under 4 MB</h3>server RAM with 10 devices connected</td>
-    <td align="center" width="25%"><h3>10 ms</h3>from sending a note to another device having it</td>
-    <td align="center" width="25%"><h3>0.3 s</h3>to open the Android app with 1000 notes in it</td>
-    <td align="center" width="25%"><h3>2 to 5 MB</h3>for any of the apps, no Electron</td>
-  </tr>
-</table>
+Notegram is for the things you'd otherwise send to yourself: a link, a photo, a shopping list, a PDF you need on the other computer. Write a note on one device and it shows up on the others.
 
-The server is one Rust binary with SQLite, and a 512 MB upload doesn't make it any bigger. CI fails if it ever goes over 10 MB. Probably the smallest thing on your Raspberry Pi.
+- **Uses about 3 MB of RAM on your server.** It's a single Rust binary with SQLite.
+- **Native Android app, no HTML inside.** Written in Kotlin, with your notes on screen in 0.3 s.
+- **Extremely fast desktop apps, open in under 0.5 s.** For Windows, macOS and Linux, up to 5 MB each and no Electron.
 
-<sub>RAM is measured in CI, on amd64 and arm64. The delay is on one machine, so add your network. The Android start is a cold one on an Android 15+ emulator, 250 of the 1000 notes were photos.</sub>
+If you use Saved Messages in Telegram as a notebook, this is the same idea on your own server. It's a separate app, it doesn't connect to Telegram and you don't need an account there.
 
-## What you get
+The server runs in Docker, a Raspberry Pi is more than enough. On an iPhone it runs in the browser. All of it is free and open source, with no telemetry.
 
-If you use Saved Messages in Telegram as a notebook, this is the same idea as a separate app. It doesn't connect to Telegram or need an account there.
+## Features
 
-### Your notes are there when it opens
-No loading screen. The latest notes are drawn from the device before the network is even asked. A checkmark means the server has the note, a clock means it's still waiting to be sent.
+- Send text, photos, videos, GIFs and any other file. Paste a screenshot or drop in a whole pile.
+- Write without a connection. Notes are sent once you're back online, and an interrupted upload continues where it stopped.
+- Search, edit and delete notes. `Inline code` and code blocks work too.
+- Share to Notegram from any Android app.
+- Sign in on your phone by scanning a QR code.
+- Add more people to the same server, each has their own private notes.
 
-### Nothing gets lost
-Write on a plane, it's sent when you land. An upload that breaks at 80% continues from 80%.
+## Install the server with Docker
 
-### Throw anything at it
-Paste a screenshot, drop a pile of files, pick from the emoji panel. Photos make albums, videos, GIFs and animated WebP play in the chat. PDF, HTML, APK or anything else is a file you can open or save. There's search, editing, `inline code` and code blocks too.
-
-### Native on Android
-Kotlin and Jetpack Compose, not a website in a box. It's in the system share menu, so you can send it anything from other apps. The whole app is 5 MB.
-
-### Ready before you click
-On Windows and macOS it starts hidden when you log in, so it opens instantly. To turn that off: Settings, Apps, Startup on Windows, or System Settings, General, Login Items on macOS.
-
-### Yours, and free
-GPL-3.0, all of it: the server and every app. No paid version, no telemetry, no account anywhere but on your own server. You can read it, change it and share it, and whoever distributes a changed version has to share their source as well.
-
-## Run the server
+You need a computer that stays on and has Docker, amd64 or arm64.
 
 ```sh
 curl -O https://raw.githubusercontent.com/riki137/notegram/main/compose.yaml
 docker compose up -d
 ```
 
-Open `http://<your server>:8080` and choose a name and password. That's the whole setup. More people can be added later in Settings, each has their own private notes.
+Then open `http://<your server>:8080` and choose a name and password. That's the whole setup.
 
-If the server is reachable from the internet, set `NOTEGRAM_USER` and `NOTEGRAM_PASSWORD` in `compose.yaml` before the first start, so nobody else gets to the setup screen first.
+> [!IMPORTANT]
+> If the server is reachable from the internet, set `NOTEGRAM_USER` and `NOTEGRAM_PASSWORD` in `compose.yaml` before the first start. Otherwise whoever opens it first can create the account.
 
-Everything is in the `/data` volume: `notegram.db` and the files. Back up the whole folder. If you mount a folder instead of the named volume, it has to be writable by user 1000: `chown 1000:1000 ./data`.
+## Download the apps
 
-Forgotten password: `docker exec -it notegram /notegram passwd <name>`
+Get the file for your system from the [latest release](https://github.com/riki137/notegram/releases/latest).
 
-## Get the apps
+| Device | What to do |
+|---|---|
+| Android 10+ | Install the `.apk` |
+| iPhone | Open your server in Safari, then Share, Add to Home Screen. Needs [HTTPS](#set-up-https) |
+| Windows | Run the `.exe`. It isn't signed, so SmartScreen asks: "More info", then "Run anyway" |
+| macOS 13.3+ | Open the `.dmg`. It isn't notarized, so the first start is blocked: System Settings, Privacy & Security, "Open Anyway" |
+| Linux | Install the `.deb`, `.rpm` or `.flatpak` |
+| Anything else | Open your server in a browser |
 
-Download from [Releases](https://github.com/riki137/notegram/releases/latest). To sign in on a phone, open Settings on the computer, press "Show code" and scan it with the phone's camera.
+To sign in on a phone, open Settings, Devices on the computer, press "Show code" and scan it with the phone's camera.
 
-| | File | Note |
-|---|---|---|
-| Windows | `.exe` | Not signed. SmartScreen: "More info", then "Run anyway" |
-| macOS 13.3+ | `.dmg` | Not notarized. After the first attempt: System Settings, Privacy & Security, "Open Anyway" |
-| Linux | `.deb`, `.rpm`, `.flatpak` | |
-| Android 10+ | `.apk` | |
-| iPhone | | Open your server in Safari, Share, Add to Home Screen. Needs HTTPS |
-| Browser | | Open your server |
+The apps don't update themselves yet, new versions are in [Releases](https://github.com/riki137/notegram/releases).
 
-There is no auto-update yet.
+## Set up HTTPS
 
-What differs between them:
+Plain HTTP is fine for trying it on your home network. You need HTTPS to install the web app, open it offline or copy images in the browser, and you should have it on anything reachable from the internet.
 
-| | Browser | Windows, macOS, Linux | Android | iPhone |
-|---|---|---|---|---|
-| Sharing from other apps | installed in Chrome | drag and drop | yes | no, Apple doesn't allow it |
-| Opens without a connection | with HTTPS | yes | yes | yes |
-| Search without a connection | no | no | no | no |
+With [Caddy](https://caddyserver.com):
 
-Devices sync while the app is open. There are no push notifications, and nothing syncs in the background except finishing what you just sent. Notes are not end-to-end encrypted, whoever runs the server can read them.
-
-## HTTPS
-
-Plain HTTP works on a local network, but browsers only allow the installed web app, offline mode and copying images over HTTPS.
-
-Caddy:
 ```
 notes.example.com {
     reverse_proxy localhost:8080
 }
 ```
 
-Tailscale: `tailscale serve --bg 8080`
+With Tailscale: `tailscale serve --bg 8080`
 
-Cloudflare Tunnel: point the hostname to `http://localhost:8080`. Files over 100 MB work, they are uploaded in smaller pieces.
+With Cloudflare Tunnel, point the hostname to `http://localhost:8080`. Files over 100 MB work too, they are uploaded in smaller pieces.
+
+## Update and back up the server
+
+To update it:
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+To back it up, stop it and copy the whole `/data` volume. It has the database (`notegram.db`) and all the files.
+
+To reset a forgotten password:
+
+```sh
+docker exec -it notegram /notegram passwd <name>
+```
+
+If you mount your own folder instead of the named volume, user 1000 has to be able to write to it: `chown 1000:1000 ./data`
+
+## Questions
+
+### Are my notes end-to-end encrypted?
+
+No. Whoever runs the server can read them, so run it yourself or use the server of someone you trust.
+
+### Does it work offline?
+
+Yes, you can read the notes saved on the device and write new ones. In a browser or on an iPhone this needs HTTPS. Search always needs a connection.
+
+### Does it sync in the background?
+
+Only to finish what you just sent. Other notes sync while the app is open, and there are no push notifications.
+
+### Can I share to it from other apps on an iPhone?
+
+No, Apple doesn't allow that for web apps. On Android it works from the share menu, on a computer you can drag and drop.
+
+### Why does it start with my computer?
+
+On Windows and macOS it starts hidden when you log in, so it opens instantly. You can turn it off in Settings, Apps, Startup on Windows, or System Settings, General, Login Items on macOS.
+
+### How small and fast is it?
+
+| What | Measured |
+|---|---|
+| Server RAM with nobody connected | 2.5 MB |
+| Server RAM with 10 devices connected | under 4 MB |
+| From sending a note to another device having it | 10 ms, plus your network |
+| Opening the Android app with 1000 notes | 0.3 s |
+| Opening the desktop apps | 0.2 to 0.45 s |
+| Size of the apps | 2 to 5 MB, no Electron |
+
+RAM with 10 devices is [measured in CI](scripts/memory.sh) on amd64 and arm64, and the build fails if it goes over 10 MB. The Android time is a cold start on an emulator with Android 15 or newer, 250 of the 1000 notes were photos. The very first start of a desktop app after installing can take longer.
 
 ## Development
+
+The server is in Rust, the web app in Svelte, the desktop apps use Tauri and the Android app is Kotlin with Jetpack Compose.
 
 ```sh
 (cd web && npm ci && npm run build)          # the server embeds web/dist
@@ -116,4 +150,4 @@ scripts/memory.sh notegram                  # fails over 10 MB
 
 ## License
 
-[GPL-3.0](LICENSE). The photos in the picture above are by Linh Nguyen and Matthew Skinner, from Unsplash.
+[GPL-3.0](LICENSE). The photos in the picture at the top are by Linh Nguyen and Matthew Skinner, from Unsplash.

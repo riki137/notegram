@@ -29,7 +29,7 @@
     }]);
     if (m.body || m.files.length) list.push(["edit", m.body ? "Edit" : "Add a caption", () => (ui.editing = m)]);
     list.push(["select", "Select", () => ui.toggle(m.id)]);
-    list.push(["trash", "Delete", () => confirm("Delete this message on all your devices?") && remove(m.id), true]);
+    list.push(["trash", "Delete", async () => (await ui.ask("Delete this message on all your devices?", "Delete")) && remove(m.id), true]);
     return list;
   });
 

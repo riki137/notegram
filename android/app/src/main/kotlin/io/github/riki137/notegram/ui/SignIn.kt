@@ -36,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
@@ -173,15 +175,19 @@ fun Primary(label: String, disabled: Boolean = false, click: () -> Unit) = Butto
 @Composable
 fun Field(
     label: String, value: String, keyboard: KeyboardType, action: ImeAction,
-    hint: String? = null, type: ContentType? = null, go: () -> Unit = {}, change: (String) -> Unit,
-) = OutlinedTextField(
-    value,
-    change,
-    Modifier.fillMaxWidth().semantics { if (type != null) contentType = type },
-    label = { Text(label) },
-    placeholder = hint?.let { { Text(it) } },
-    singleLine = true,
-    visualTransformation = if (keyboard == KeyboardType.Password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-    keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = keyboard, imeAction = action),
-    keyboardActions = KeyboardActions(onGo = { go() }),
-)
+    hint: String? = null, type: ContentType? = null, shown: Boolean = false, focus: Boolean = false, go: () -> Unit = {}, change: (String) -> Unit,
+) {
+    val first = remember { FocusRequester() }
+    if (focus) LaunchedEffect(Unit) { first.requestFocus() }
+    OutlinedTextField(
+        value,
+        change,
+        Modifier.fillMaxWidth().focusRequester(first).semantics { if (type != null) contentType = type },
+        label = { Text(label) },
+        placeholder = hint?.let { { Text(it) } },
+        singleLine = true,
+        visualTransformation = if (keyboard == KeyboardType.Password && !shown) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = keyboard, imeAction = action),
+        keyboardActions = KeyboardActions(onGo = { go() }),
+    )
+}

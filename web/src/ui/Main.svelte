@@ -114,10 +114,11 @@
     ui.selected = new Set();
     ui.say("Copied");
   }
-  function deleteSelected() {
-    const n = selected.length;
-    if (!confirm(n === 1 ? "Delete this message on all your devices?" : `Delete ${n} messages on all your devices?`)) return;
-    for (const m of selected) remove(m.id);
+  async function deleteSelected() {
+    const messages = selected;
+    const n = messages.length;
+    if (!(await ui.ask(n === 1 ? "Delete this message on all your devices?" : `Delete ${n} messages on all your devices?`, "Delete"))) return;
+    for (const m of messages) remove(m.id);
     ui.selected = new Set();
   }
 

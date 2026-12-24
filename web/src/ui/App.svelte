@@ -4,8 +4,12 @@
   import { setSignedOutHandler, start, stop } from "../lib/sync";
   import type { Me } from "../lib/types";
   import { ui } from "../lib/ui.svelte";
+  import Ask from "./Ask.svelte";
   import Main from "./Main.svelte";
   import SignIn from "./SignIn.svelte";
+
+  /** An open dialog covers everything outside of it, so the toast has to be inside. */
+  const onTop = (el: HTMLElement) => void [...document.querySelectorAll("dialog[open]")].at(-1)?.append(el);
 
   let signIn = $state(!store.me);
 
@@ -40,11 +44,12 @@
 {:else}
   <Main signedOut={() => (signIn = true)} />
 {/if}
-{#if ui.toast}<div class="toast" role="status">{ui.toast}</div>{/if}
+{#if ui.asking}<Ask {...ui.asking} />{/if}
+{#if ui.toast}{#key ui.toast}<div class="toast" role="status" {@attach onTop}>{ui.toast}</div>{/key}{/if}
 
 <style>
   .toast {
     position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); translate: -50% 0; z-index: 30;
-    max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 10px; background: #1c2326; color: #fff; font-size: 15px;
+    max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 10px; background: #1c2326; color: #fff; font-size: 15px; width: max-content;
   }
 </style>
