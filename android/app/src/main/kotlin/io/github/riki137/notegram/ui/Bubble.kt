@@ -182,7 +182,7 @@ private fun Body(text: AnnotatedString, long: (() -> Unit)?, onLayout: (TextLayo
             }
         }
     }
-    Text(text, first, LocalPalette.current.ink, fontSize = 16.sp, lineHeight = 22.sp, onTextLayout = onLayout)
+    Text(marked(text), first, LocalPalette.current.ink, fontSize = 16.sp, lineHeight = 22.sp, onTextLayout = onLayout)
 }
 
 /** Puts the time after the last word if it fits there, and under the text if it doesn't. */
@@ -213,9 +213,9 @@ private fun WithStamp(text: AnnotatedString, long: (() -> Unit)?, stamp: @Compos
 private fun LinkCard(p: Preview, press: Modifier, stamp: @Composable () -> Unit) {
     val c = LocalPalette.current
     Column(press) {
-        Text(p.title, color = c.link, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(marked(p.title), color = c.link, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (p.description.isNotEmpty()) {
-            Text(p.description, Modifier.padding(top = 2.dp), c.ink, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(marked(p.description), Modifier.padding(top = 2.dp), c.ink, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.Bottom) {
             val site = remember(p.url) { Uri.parse(p.url).host.orEmpty().removePrefix("www.") }
@@ -229,7 +229,7 @@ private fun LinkCard(p: Preview, press: Modifier, stamp: @Composable () -> Unit)
 private fun CodeBlock(text: String) {
     val c = LocalPalette.current
     Text(
-        text,
+        marked(text),
         Modifier.padding(vertical = 4.dp).clip(RoundedCornerShape(5.dp)).background(c.noteCode).padding(horizontal = 10.dp, vertical = 8.dp),
         color = c.ink, fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 20.sp,
     )
@@ -315,7 +315,7 @@ private fun FileCard(f: FileInfo, sent: Boolean, part: Float?, press: Modifier, 
             Text(label, color = OnMarigold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
         Column(Modifier.weight(1f)) {
-            Text(f.name, color = c.ink, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(marked(f.name), color = c.ink, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(formatSize(f.size), color = c.quietOnNote, fontSize = 13.sp)
         }
         if (sent) IconButton(save) { Icon(Icons.download.value, "Save ${f.name}", Modifier.size(20.dp), c.quietOnNote) }

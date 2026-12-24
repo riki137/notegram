@@ -159,9 +159,92 @@ test("edit on one device while the other edits too", async ({ server, browser })
   await expect(note(a)).toHaveValue("");
   await b.getByRole("button", { name: "Search" }).click();
   await b.getByRole("searchbox").fill("fin");
-  await expect(b.locator(".results article")).toHaveCount(1);
-  await b.locator(".results article").click();
+  await expect(b.locator(".results li")).toHaveCount(1);
+  await b.locator(".results button").click();
   await expect(b.locator(".results")).toHaveCount(0);
+});
+
+test("search steps through the matches in the chat @phone", async ({ server, browser }, info) => {
+  const special: Record<number, string> = { 0: `${"filler ".repeat(30)}Môj IBAN je tu`, 150: "iban two", 396: "IBANs three", 398: "liban is another word" };
+  await server.seed(400, (i) => special[i] ?? `message ${i}.`);
+  const page = await server.device(browser, info.project.use);
+  await expect(page.getByText("message 399.")).toBeVisible();
+  // Somewhere in the middle, where a jump could compete with keeping the position.
+  await page.locator(".scroller").evaluate((l) => (l.scrollTop = -900));
+  await page.getByRole("button", { name: "Search" }).click();
+  const input = page.getByRole("searchbox");
+  await input.fill("iban");
+  const rows = page.locator(".results li button");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(2)).toContainText("…filler");
+  await expect(rows.nth(2)).toContainText("Môj IBAN");
+  const count = page.locator("header [role=status]");
+  const marked = page.locator("mark");
+  /** In view, and not under the list of matches. */
+  const shown = (text: string) =>
+    expect(async () => {
+      const box = (await bubbles(page).getByText(text).boundingBox())!;
+      const list = await page.locator(".results").boundingBox({ timeout: 50 }).catch(() => null);
+      const composer = (await note(page).boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(list ? list.y + list.height : 54);
+      expect(box.y + box.height).toBeLessThanOrEqual(composer.y);
+    }).toPass({ timeout: 5000 });
+  await expect(count).toHaveText("1 of 3");
+  await shown("IBANs three");
+  await expect(page.getByRole("button", { name: "Newer match" })).toBeDisabled();
+  await expect(marked).toHaveText(["IBAN"]);
+
+  await page.getByRole("button", { name: "Older match" }).click();
+  await expect(count).toHaveText("2 of 3");
+  await shown("iban two");
+  await input.press("ArrowDown");
+  await expect(count).toHaveText("3 of 3");
+  await shown("Môj IBAN");
+  await input.press("Enter");
+  await expect(rows).toHaveCount(0);
+  await shown("Môj IBAN");
+  await expect(marked).toHaveText(["IBAN"]);
+  await expect(page.getByRole("button", { name: "Older match" })).toBeDisabled();
+  await input.press("Shift+Enter");
+  await expect(count).toHaveText("2 of 3");
+  await shown("iban two");
+
+  // Without diacritics, and back to the list by clicking the field.
+  await input.fill("moj");
+  await expect(count).toHaveText("1 of 1");
+  await shown("Môj IBAN");
+  await input.fill("nothing like this");
+  await expect(page.getByText("Nothing found")).toBeVisible();
+  await expect(count).toHaveCount(0);
+  await page.getByRole("button", { name: "Close search" }).click();
+  await expect(page.locator(".results")).toHaveCount(0);
+  await expect(bubbles(page).getByText("Môj IBAN")).toBeInViewport();
+});
+
+test("a deleted match leaves the search", async ({ server, browser }) => {
+  await server.seed(3, (i) => `same ${i}.`);
+  const page = await server.device(browser);
+  await page.getByRole("button", { name: "Search" }).click();
+  await page.getByRole("searchbox").fill("same");
+  const count = page.locator("header [role=status]");
+  await expect(count).toHaveText("1 of 3");
+  await page.locator(".results button").nth(1).click();
+  await expect(count).toHaveText("2 of 3");
+  await bubbles(page).nth(1).click({ button: "right" });
+  await page.getByText("Delete", { exact: true }).click();
+  await page.locator("dialog").getByRole("button", { name: "Delete" }).click();
+  await expect(count).toHaveText("2 of 2");
+});
+
+test("search goes to a date", async ({ server, browser }) => {
+  await server.seed(150);
+  const page = await server.device(browser);
+  await page.getByRole("button", { name: "Search" }).click();
+  const today = await page.evaluate(() => new Date().toLocaleDateString("sv"));
+  await page.getByLabel("Go to a date").fill(today);
+  await expect(page.getByText("message 0.")).toBeInViewport();
+  await page.getByLabel("Go to a date").fill("2001-01-01");
+  await expect(page.getByText("message 0.")).toBeInViewport();
 });
 
 test("opens with the latest messages before anything is loaded", async ({ server, browser, browserName }) => {

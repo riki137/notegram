@@ -4,8 +4,11 @@
 
 ### Added
 - a note with nothing but a link shows the title and description of the page, search finds them too
+- search keeps the notes on the screen: it jumps to the newest match, highlights it, and steps to older and newer ones
+- jump to a date from the search
 
 ### Changed
+- found notes are in a short list over the chat, one line each
 - Settings have separate pages for devices, people and the password
 - the code for signing in another device disappears once it's used, and says which device signed in
 - signing out another device asks first

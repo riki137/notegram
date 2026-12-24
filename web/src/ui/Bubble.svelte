@@ -4,13 +4,14 @@
   import { canOpen, open, openLink, save } from "../lib/platform";
   import { store } from "../lib/store.svelte";
   import { retry } from "../lib/sync";
-  import { isBigEmoji, parse } from "../lib/text";
+  import { isBigEmoji, parse, split } from "../lib/text";
   import type { FileInfo, Message } from "../lib/types";
   import { ui } from "../lib/ui.svelte";
   import Icon from "./Icon.svelte";
   import Picture from "./Picture.svelte";
 
-  let { message: m, onpick }: { message: Message; onpick?: () => void } = $props();
+  /** `search` is set on the match that the search is showing. */
+  let { message: m, search = "" }: { message: Message; search?: string } = $props();
 
   const visuals = $derived(m.files.filter(isVisual));
   const others = $derived(m.files.filter((f) => !isVisual(f)));
@@ -44,11 +45,10 @@
   let selection = "";
 
   function clickCapture(e: MouseEvent) {
-    if (!selecting && !held && !onpick) return;
+    if (!selecting && !held) return;
     e.preventDefault();
     e.stopPropagation();
     if (held) held = false;
-    else if (onpick) onpick();
     else ui.toggle(m.id);
   }
 
@@ -62,6 +62,8 @@
     if (store.progress[f.id] === undefined && !op) void open(f);
   }
 </script>
+
+{#snippet marked(text: string)}{#each split(text, search) as piece, i}{#if i % 2}<mark>{piece}</mark>{:else}{piece}{/if}{/each}{/snippet}
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <article
@@ -97,14 +99,14 @@
       <div class="file" data-file={f.id}>
         <button class="open" onclick={() => openFile(f)} title={canOpen(f) ? "Open" : "Save"}>
           <span class="badge">{badge(f)}</span>
-          <span class="meta"><span class="name">{f.name}</span><span class="size">{formatSize(f.size)}</span></span>
+          <span class="meta"><span class="name">{@render marked(f.name)}</span><span class="size">{formatSize(f.size)}</span></span>
         </button>
         {#if !op}<button class="icon-button" aria-label="Save {f.name}" onclick={() => save(f)}><Icon name="download" size={20} /></button>{/if}
       </div>
       {#if f.mime.startsWith("audio/") && !op}<audio controls preload="none" src={fileUrl(f)}></audio>{/if}
     {/each}
     <div class="text">
-      {#if preview}<a class="preview" href={preview.url} title={preview.url} target="_blank" rel="noopener noreferrer" onclick={(e) => openLink(e, preview.url)}><strong>{preview.title}</strong>{#if preview.description}<span class="description">{preview.description}</span>{/if}<span class="site">{new URL(preview.url).hostname.replace(/^www\./, "")}</span></a>{:else}{#each parts as p}{#if p.kind === "link"}<a href={p.url} target="_blank" rel="noopener noreferrer" onclick={(e) => openLink(e, p.url)}>{p.text}</a>{:else if p.kind === "code"}<code>{p.text}</code>{:else if p.kind === "block"}<pre>{p.text}</pre>{:else}{p.text}{/if}{/each}{/if}<span class="stamp">
+      {#if preview}<a class="preview" href={preview.url} title={preview.url} target="_blank" rel="noopener noreferrer" onclick={(e) => openLink(e, preview.url)}><strong>{@render marked(preview.title)}</strong>{#if preview.description}<span class="description">{@render marked(preview.description)}</span>{/if}<span class="site">{new URL(preview.url).hostname.replace(/^www\./, "")}</span></a>{:else}{#each parts as p}{#if p.kind === "link"}<a href={p.url} target="_blank" rel="noopener noreferrer" onclick={(e) => openLink(e, p.url)}>{@render marked(p.text)}</a>{:else if p.kind === "code"}<code>{@render marked(p.text)}</code>{:else if p.kind === "block"}<pre>{@render marked(p.text)}</pre>{:else}{@render marked(p.text)}{/if}{/each}{/if}<span class="stamp">
         {#if m.edited_at}<span>edited</span>{/if}<time datetime={new Date(m.created_at).toISOString()}>{time}</time>{#if op?.error}<span class="failed" title={op.error}><Icon name="alert" size={14} /></span>{:else if op}<span title="Waiting to be saved"><Icon name="clock" size={13} /></span>{:else}<span title="Saved"><Icon name="check" size={14} /></span>{/if}
       </span>
     </div>

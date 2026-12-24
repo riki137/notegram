@@ -1,6 +1,8 @@
 package io.github.riki137.notegram
 
 import io.github.riki137.notegram.ui.isBigEmoji
+import io.github.riki137.notegram.ui.matches
+import io.github.riki137.notegram.ui.snippet
 import io.github.riki137.notegram.ui.trimLink
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -70,5 +72,18 @@ class LogicTest {
         for (a in listOf("192.168.1.20:8080", "nas", "nas:8080", "nas.local:8080", "[fd00::1]:8080", "notes.home.arpa")) assertEquals("http://$a", withScheme("$a/"))
         for (a in listOf("notes.example.com", "notes.example.com:8443", "example.com/local", "192.168.1.20.example.com")) assertEquals("https://$a", withScheme(" $a"))
         for (a in listOf("http://notes.example.com", "HTTPS://nas")) assertEquals(a, withScheme(a))
+    }
+
+    @Test
+    fun matchesLikeTheServer() {
+        fun found(text: String, query: String) = matches(text, query).map(text::substring)
+        assertEquals(listOf("IBAN", "iban"), found("IBANs, liban a iban", "iban"))
+        assertEquals(listOf("Môj", "kôň"), found("Môj žltý kôň", "kon MOJ"))
+        assertEquals(listOf("Mo\u0302j"), found("Mo\u0302j", "moj"))
+        assertEquals(emptyList<String>(), found("anything", " ()"))
+        val long = message("a", 1, "filler ".repeat(30) + "the iban\nis here")
+        assertTrue(snippet(long, "iban").startsWith("…filler "))
+        assertTrue(snippet(long, "iban").endsWith("the iban is here"))
+        assertEquals("short iban", snippet(message("a", 1, "short iban"), "iban"))
     }
 }

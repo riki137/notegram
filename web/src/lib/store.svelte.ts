@@ -69,10 +69,10 @@ class Store {
   /** Ops added since the page opened. */
   fresh = new Set<number>();
 
-  async loadOlder() {
+  async loadOlder(until?: number) {
     const oldest = this.messages[0];
     if (!oldest || this.atStart) return;
-    const older = await db.messagesBefore(oldest.created_at, PAGE);
+    const older = await db.messagesBefore(oldest.created_at, PAGE, until);
     if (this.messages[0] !== oldest) return;
     this.messages = [...older, ...this.messages];
     if (older.length < PAGE) this.atStart = true;

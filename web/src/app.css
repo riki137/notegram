@@ -24,6 +24,7 @@ button, input, textarea { font: inherit; color: inherit; }
 button { border: 0; background: none; padding: 0; cursor: pointer; touch-action: manipulation; }
 :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 a { color: var(--link); }
+mark { background: var(--marigold); color: var(--on-marigold); }
 .icon-button { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 50%; color: var(--quiet); }
 .primary { background: var(--marigold); color: var(--on-marigold); font-weight: 600; min-height: 44px; padding: 0 18px; border-radius: 10px; }
 .primary:disabled, .secondary:disabled { opacity: 0.5; cursor: default; }

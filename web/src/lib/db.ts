@@ -50,17 +50,21 @@ export const saveMessages = (messages: Message[], meta: Record<string, unknown> 
     for (const [key, value] of Object.entries(meta)) t.objectStore("meta").put(value, key);
   });
 
-/** Up to `limit` messages older than `before`, oldest first. */
-export async function messagesBefore(before: number, limit: number) {
+/** Messages older than `before`, oldest first: everything back to `until`, and up to `limit` older ones. */
+export async function messagesBefore(before: number, limit: number, until = Infinity) {
   const found: Message[] = [];
+  let left = limit;
   await tx(["messages"], "readonly", (t) => {
     const range = IDBKeyRange.upperBound(before, true);
     const req = t.objectStore("messages").index("created_at").openCursor(range, "prev");
     req.onsuccess = () => {
       const c = req.result;
       if (!c) return;
-      if (!c.value.deleted) found.push(c.value);
-      if (found.length < limit) c.continue();
+      if (!c.value.deleted) {
+        found.push(c.value);
+        if (c.value.created_at < until) left--;
+      }
+      if (left) c.continue();
     };
   });
   return found.reverse();
