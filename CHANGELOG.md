@@ -13,7 +13,8 @@
 ### Changed
 - update the server before the apps, 0.1 apps don't work with the new server and the other way around
 - after `notegram passwd`, the first sign-in has to be on a device that already has the notes
-- search works offline, and finds words without accents
+- search works offline, goes through all your notes, and shows all matches instead of the newest 100
+- search finds words without accents
 - found notes are in a short list over the chat, one line each
 - Android: files are saved to Downloads by the app itself, without the system's progress notification
 - Settings have separate pages for devices, people and the password

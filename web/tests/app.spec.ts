@@ -254,6 +254,52 @@ test("search steps through the matches in the chat @phone", async ({ server, bro
   await expect(bubbles(page).getByText("Môj IBAN")).toBeInViewport();
 });
 
+for (const storage of [true, false]) {
+  test(`search goes through all notes, ${storage ? "stored" : "without storage"}`, async ({ server, browser }) => {
+    await server.seed(260, (i) => (i ? `same ${i}.` : "oldest same"));
+    // Requests from a service worker can't be held back here.
+    const context = await browser.newContext({ serviceWorkers: "block" });
+    if (!storage) await context.addInitScript(() => Object.defineProperty(window, "indexedDB", { value: undefined }));
+    let arrive = () => {};
+    const arrived = new Promise<void>((r) => (arrive = r));
+    await context.route("**/api/messages?before=*", async (route) => {
+      await arrived;
+      await route.continue();
+    });
+    const page = await context.newPage();
+    await page.goto(server.url);
+    await server.signIn(page);
+    await expect(page.getByText("same 259.")).toBeVisible();
+    await page.getByRole("button", { name: "Search" }).click();
+    const input = page.getByRole("searchbox");
+    const count = page.locator("header [role=status]");
+    // While the older notes are on their way, it says so. Then it finds them by itself.
+    await input.fill("oldest");
+    await expect(page.getByText("Nothing found yet, older notes are still on their way")).toBeVisible();
+    await input.fill("same");
+    await expect(count).toHaveText("1 of 100+");
+    await page.getByRole("button", { name: "Older match" }).click();
+    arrive();
+    await expect(count).toHaveText("2 of 260");
+    await page.locator(".results").evaluate(async (l) => {
+      for (let i = 0; i < 10; i++) {
+        l.scrollTop = l.scrollHeight;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    });
+    await expect(page.locator(".results li")).toHaveCount(260);
+    await page.locator(".results button").last().click();
+    await expect(count).toHaveText("260 of 260");
+    await expect(bubbles(page).getByText("oldest same")).toBeInViewport();
+
+    // Also what the server doesn't have yet.
+    await context.setOffline(true);
+    await write(page, "unsent one");
+    await input.fill("unsent");
+    await expect(count).toHaveText("1 of 1");
+  });
+}
+
 test("a deleted match leaves the search", async ({ server, browser }) => {
   await server.seed(3, (i) => `same ${i}.`);
   const page = await server.device(browser);

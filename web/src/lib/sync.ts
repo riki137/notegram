@@ -157,17 +157,17 @@ async function addOldPreviews() {
   addPreviews((await db.allMessages()) ?? []);
 }
 
+/** Where backfill() continues if the browser refuses storage. */
+let oldest: number | undefined;
+
 /** A new device shows the latest messages at once. Everything older follows in backfill(). */
 async function firstLoad() {
   const page = await api<{ messages: WireMessage[]; cursor: number; more: boolean }>("GET", "/api/messages");
   const messages = page.messages.map(open);
   store.merge(messages);
   store.atStart = store.complete = !page.more;
-  await db.saveMessages(messages, {
-    cursor: page.cursor,
-    complete: !page.more,
-    oldest: page.messages.at(-1)?.created_at,
-  });
+  oldest = page.messages.at(-1)?.created_at;
+  await db.saveMessages(messages, { cursor: page.cursor, complete: !page.more, oldest });
   cursor = page.cursor;
 }
 
@@ -176,11 +176,12 @@ async function backfill() {
   if (backfilling || store.complete) return;
   backfilling = true;
   try {
-    let before = await db.getMeta<number>("oldest");
+    let before = (await db.getMeta<number>("oldest")) ?? oldest;
     while (running && before && !store.complete) {
       const page: { messages: WireMessage[]; more: boolean } = await api("GET", `/api/messages?before=${before}`);
-      before = page.messages.at(-1)?.created_at ?? before;
-      await db.saveMessages(page.messages.map(open), { oldest: before, complete: !page.more });
+      oldest = before = page.messages.at(-1)?.created_at ?? before;
+      const messages = page.messages.map(open);
+      if (!(await db.saveMessages(messages, { oldest: before, complete: !page.more }))) store.merge(messages, true);
       store.atStart = false; // more to scroll to
       store.complete = !page.more;
     }

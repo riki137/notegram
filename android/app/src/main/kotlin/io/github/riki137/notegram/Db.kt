@@ -52,17 +52,21 @@ class Db(context: Context) : SQLiteOpenHelper(context, "notegram.db", null, 1) {
         .use { c -> buildList { while (c.moveToNext()) add(json.decodeFromString<Message>(c.getString(0))) } }
 
     // ponytail: reads all notes for every search. Keep an index if someone has enough of them to notice.
-    /** Newest first. */
-    fun search(query: String): List<Message> {
+    /** Newest first, with this phone's unsent changes. */
+    fun search(query: String, outbox: List<Op>): List<Message> {
         val matches = matcher(query)
-        return readableDatabase.rawQuery("SELECT json FROM message WHERE deleted = 0 ORDER BY created_at DESC", null).use { c ->
+        fun fits(m: Message) = matches((m.files.map { it.name } + m.body + m.preview?.title.orEmpty() + m.preview?.description.orEmpty()).joinToString("\n"))
+        val ids = outbox.mapTo(HashSet()) { it.id }
+        val changed = ArrayList<Message>()
+        val found = readableDatabase.rawQuery("SELECT json FROM message WHERE deleted = 0", null).use { c ->
             buildList {
-                while (size < 100 && c.moveToNext()) {
+                while (c.moveToNext()) {
                     val m = json.decodeFromString<Message>(c.getString(0))
-                    if (matches((m.files.map { it.name } + m.body + m.preview?.title.orEmpty() + m.preview?.description.orEmpty()).joinToString("\n"))) add(m)
+                    if (m.id in ids) changed += m else if (fits(m)) add(m)
                 }
             }
         }
+        return (found + overlay(changed, outbox).filter(::fits)).sortedByDescending { it.created_at }
     }
 
     fun meta(key: String): Long? = readableDatabase.rawQuery("SELECT value FROM meta WHERE key = ?", arrayOf(key))

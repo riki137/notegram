@@ -20,10 +20,12 @@ class Store {
   private ops = $derived(Map.groupBy ? Map.groupBy(this.outbox, (o) => o.id) : groupBy(this.outbox));
 
   /** Server state with this device's unsent changes on top, so the UI never waits for the network. */
-  visible = $derived.by(() => {
+  visible = $derived(this.overlay(this.messages));
+
+  private overlay(messages: Message[]) {
     const known = new Set<string>();
     const list: Message[] = [];
-    for (const m of this.messages) {
+    for (const m of messages) {
       known.add(m.id);
       const ops = this.ops.get(m.id);
       if (!ops) list.push(m);
@@ -38,7 +40,14 @@ class Store {
       list.push({ id: o.id, body, created_at: o.created_at, edited_at: null, deleted: false, files: o.files });
     }
     return list;
-  });
+  }
+
+  /** Every note on this device, oldest first, also the ones that aren't in the window. */
+  async all() {
+    const byId = new Map(((await db.allMessages()) ?? []).map((m) => [m.id, m]));
+    for (const m of this.messages) byId.set(m.id, m);
+    return this.overlay([...byId.values()].filter((m) => !m.deleted)).sort((a, b) => a.created_at - b.created_at);
+  }
 
   pending(id: string): Op | undefined {
     return this.ops.get(id)?.[0];
@@ -85,8 +94,8 @@ class Store {
     if (older.length < PAGE) this.atStart = true;
   }
 
-  /** Applies what the server sent. */
-  merge(incoming: Message[]) {
+  /** Applies what the server sent. `keep` also keeps what is older than the window, when it couldn't be stored. */
+  merge(incoming: Message[], keep = false) {
     if (!incoming.length) return;
     const byId = new Map(this.messages.map((m) => [m.id, m]));
     const oldest = this.atStart ? -Infinity : (this.messages[0]?.created_at ?? -Infinity);
@@ -94,7 +103,7 @@ class Store {
       const have = byId.get(m.id);
       if (have && have.seq! >= m.seq!) continue;
       if (m.deleted) byId.delete(m.id);
-      else if (have || m.created_at > oldest) byId.set(m.id, m);
+      else if (have || keep || m.created_at > oldest) byId.set(m.id, m);
       // Older than the window: it is in the database and shows up when scrolled to.
     }
     this.messages = [...byId.values()].sort((a, b) => a.created_at - b.created_at);

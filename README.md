@@ -1,40 +1,66 @@
-<p align="center"><img src="assets/hero.webp" width="100%" alt="Notegram, a self-hosted notes app. The same chat with notes, photos and files is open on a laptop and on an Android phone"></p>
+<p align="center"><img src="assets/hero.webp" width="100%" alt="Notegram, a self-hosted and end-to-end encrypted notes app. The same chat with notes, photos and files is open on a laptop and on an Android phone"></p>
 
-<h1 align="center">A self-hosted notes app that works like a chat with yourself</h1>
+<h1 align="center">Self-hosted, end-to-end encrypted notes that work like a chat with yourself</h1>
 
 <p align="center">
   <a href="https://github.com/riki137/notegram/releases/latest"><img src="https://img.shields.io/github/v/release/riki137/notegram?label=release&color=F6B21B&labelColor=1C2326" alt="Latest release"></a>&nbsp;
+  <a href="#your-server-cant-read-your-notes"><img src="https://img.shields.io/badge/encryption-end--to--end-F6B21B?labelColor=1C2326" alt="Encryption: end-to-end"></a>&nbsp;
   <a href="https://github.com/riki137/notegram/pkgs/container/notegram"><img src="https://img.shields.io/badge/docker_image-3_MB-F6B21B?labelColor=1C2326" alt="Docker image: 3 MB"></a>&nbsp;
   <a href="#how-small-and-fast-is-it"><img src="https://img.shields.io/badge/server_RAM-~3_MB-F6B21B?labelColor=1C2326" alt="Server RAM: about 3 MB"></a>&nbsp;
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-F6B21B?labelColor=1C2326" alt="License: GPL-3.0"></a>
 </p>
 
 <p align="center">
+  <a href="#your-server-cant-read-your-notes">Encryption</a> ·
   <a href="#install-the-server-with-docker">Install</a> ·
   <a href="#download-the-apps">Download the apps</a> ·
   <a href="#questions">Questions</a>
 </p>
 
-Notegram is for the things you'd otherwise send to yourself: a link, a photo, a shopping list, a PDF you need on the other computer. Write a note on one device and it shows up on the others.
+Notegram is for the things you'd otherwise send to yourself: a link, a photo, a shopping list, a PDF you need on the other computer. Write a note on one device and it shows up on the others. In between, nobody can read it, not even your own server.
 
-- **End-to-end encrypted.** Your server stores the notes and files, but can't read them.
+- **Your notes never leave your device unencrypted.** Text, photos, files and even their names are locked before they're sent. The server stores and passes on data it can't open.
 - **Uses about 3 MB of RAM on your server.** It's a single Rust binary with SQLite.
 - **Native Android app, no HTML inside.** Written in Kotlin, with your notes on screen in 0.3 s.
 - **Extremely fast desktop apps, open in under 0.5 s.** For Windows, macOS and Linux, up to 5 MB each and no Electron.
 
-If you use Saved Messages in Telegram as a notebook, this is the same idea on your own server. It's a separate app, it doesn't connect to Telegram and you don't need an account there.
+If you use Saved Messages in Telegram as a notebook, this is the same idea on your own server. Telegram can read what you save there, because Saved Messages aren't end-to-end encrypted. Here only your devices can. It's a separate app, it doesn't connect to Telegram and you don't need an account there.
 
 The server runs in Docker, a Raspberry Pi is more than enough. On an iPhone it runs in the browser. All of it is free and open source, with no telemetry.
+
+## Your server can't read your notes
+
+Self-hosting usually means that whoever gets into the server gets everything. Here they get this:
+
+| | On your devices | On the server |
+|---|---|---|
+| A note | oat milk, eggs, coffee beans, AA batteries | `plKWG7hkl/ucdeALvxh8HlYieZmMeGAqOIv0...` |
+| A file | Boarding pass CRL.pdf | `a25d8497-37fb-4d76-b741-b04a47742b17`, encrypted inside |
+| The key to it all | kept, so you don't type the password again | only a copy locked with your password |
+
+So a stolen disk, a leaked backup or a copy of your rented VPS doesn't give away your notes.
+
+You don't have to set anything up. Encryption is always on, there is no switch for it and no extra passphrase to remember. Search still goes through all your notes, and a new phone gets the key from a QR code.
+
+Notes and files are encrypted with AES-256-GCM. The key is random and locked with your password through Argon2id, the details are in [crypto.ts](web/src/lib/crypto.ts). There is no public-key cryptography in it, and that's the part quantum computers are expected to break.
+
+### What it doesn't protect
+
+- The server still sees account and device names, when notes were written, and how many notes and files there are and how big.
+- The web app comes from the server, so someone who controls the server (or the network, if you don't use HTTPS) could change it to steal your password. The Android and desktop apps don't have this problem.
+- Whoever has the server's data can try to guess the password on their own computer, so choose a long one.
+- A password set in `compose.yaml` or with `notegram passwd` was typed on the server. Change it in Settings after you sign in. The same goes for a password someone else chose for you.
+- If you forget the password and have no signed-in device left, the notes are gone. Nobody can recover them, that's the point.
 
 ## Features
 
 - Send text, photos, videos, GIFs and any other file. Paste a screenshot or drop in a whole pile.
 - Write without a connection. Notes are sent once you're back online, and an interrupted upload continues where it stopped.
-- Search, edit and delete notes, also offline. `Inline code` and code blocks work too.
-- A note with nothing but a link shows the page's title and description.
+- Search, edit and delete notes, also offline. The search runs on your device. `Inline code` and code blocks work too.
+- A note with nothing but a link shows the page's title and description. [The server never sees the link](#does-it-open-the-links-i-save).
 - Share to Notegram from any Android app.
-- Sign in on your phone by scanning a QR code.
-- Add more people to the same server, each has their own private notes.
+- Sign in on your phone by scanning a QR code, the encryption key comes with it.
+- Add more people to the same server, each has their own notes and their own key.
 
 ## Install the server with Docker
 
@@ -48,7 +74,7 @@ docker compose up -d
 Then open `http://<your server>:8080` and choose a name and password. That's the whole setup.
 
 > [!IMPORTANT]
-> If the server is reachable from the internet, set `NOTEGRAM_USER` and `NOTEGRAM_PASSWORD` in `compose.yaml` before the first start. Otherwise whoever opens it first can create the account.
+> If the server is reachable from the internet, set `NOTEGRAM_USER` and `NOTEGRAM_PASSWORD` in `compose.yaml` before the first start. Otherwise whoever opens it first can create the account. Then change the password in Settings, so the server doesn't know the one you use.
 
 ## Download the apps
 
@@ -91,9 +117,9 @@ To update it:
 docker compose pull && docker compose up -d
 ```
 
-When updating from 0.1, update the server first and then the apps. Every device asks for the password once, because the encryption key is made from it. The old notes are then encrypted by themselves. Backups from before the update are not encrypted, so delete them once you don't need them.
+When updating from 0.1, update the server first and then the apps. Every device asks for the password once, because it locks the encryption key. The old notes are then encrypted by themselves. Backups from before the update are not encrypted, so delete them once you don't need them.
 
-To back it up, stop it and copy the whole `/data` volume. It has the database (`notegram.db`) and all the files.
+To back it up, stop it and copy the whole `/data` volume. It has the database (`notegram.db`) and all the files. The notes and files in it are encrypted.
 
 To reset a forgotten password:
 
@@ -106,18 +132,6 @@ Then sign in first on a device where you already used Notegram. It still has the
 If you mount your own folder instead of the named volume, user 1000 has to be able to write to it: `chown 1000:1000 ./data`
 
 ## Questions
-
-### Are my notes end-to-end encrypted?
-
-Yes. Text, file names and files are encrypted on your device, and the server never gets the password or the key. A device you sign in on keeps the key, so you don't type the password again.
-
-What the server still sees: account and device names, when notes were written, and how many notes and files there are and how big.
-
-There are two limits. The web app itself comes from the server, so someone who controls the server could change it to steal the password. The Android and desktop apps don't have this problem. And whoever has the server's data can try to guess the password on their own computer, so choose a long one.
-
-### Is it safe against quantum computers?
-
-Yes, as far as anyone knows today. Quantum computers break public-key cryptography, and the encryption of notes doesn't use any. It's all AES-256-GCM, HMAC-SHA256 and Argon2id. HTTPS is separate and depends on your proxy and browser, but it only carries what is already encrypted.
 
 ### Does it open the links I save?
 

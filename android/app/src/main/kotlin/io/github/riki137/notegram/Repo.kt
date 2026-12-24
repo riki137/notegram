@@ -63,12 +63,14 @@ object Repo {
     val outbox = MutableStateFlow<List<Op>>(emptyList())
     val online = MutableStateFlow(false)
 
+    /** All of the history is on this phone. */
+    val complete = MutableStateFlow(false)
+
     /** Fraction done, by file id, for uploads and for files being fetched to open. */
     val progress = MutableStateFlow<Map<String, Float>>(emptyMap())
     val signedOut = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     private var cursor = 0L
-    private var complete = false
     private var atStart = false
 
     private class Loaded(val messages: List<Message>, val outbox: List<Op>, val cursor: Long, val complete: Boolean)
@@ -98,7 +100,7 @@ object Repo {
         messages.value = l.messages
         outbox.value = l.outbox
         cursor = l.cursor
-        complete = l.complete
+        complete.value = l.complete
         atStart = l.messages.size < PAGE
     }
 
@@ -188,7 +190,7 @@ object Repo {
             // The server's database is older than ours (restored from a backup). Unsent changes are kept.
             cursor = 0
             this.messages.value = emptyList()
-            complete = false
+            complete.value = false
             atStart = false
             withContext(disk) { db.clear(outboxToo = false) }
             return
@@ -221,8 +223,8 @@ object Repo {
             )
         }
         show(messages)
-        complete = !page.more
-        atStart = complete
+        complete.value = !page.more
+        atStart = complete.value
         cursor = page.cursor
     }
 
@@ -263,7 +265,7 @@ object Repo {
     /** Links that arrived with the history, or whose page couldn't be reached the last time. */
     private var checkedOld = false
     private suspend fun addOldPreviews() {
-        if (checkedOld || !complete) return
+        if (checkedOld || !complete.value) return
         checkedOld = true
         addPreviews(withContext(disk) { db.withoutPreview() })
     }
@@ -271,12 +273,12 @@ object Repo {
     private suspend fun backfill() {
         try {
             var before = withContext(disk) { db.meta("oldest") } ?: return
-            while (!complete) {
+            while (!complete.value) {
                 val page = api.call<Page>("GET", "/api/messages?before=$before")
                 before = page.messages.lastOrNull()?.created_at ?: before
                 withContext(disk) { db.save(open(page.messages), "oldest" to before, "complete" to if (page.more) 0 else 1) }
                 atStart = false // more to scroll to
-                complete = !page.more
+                complete.value = !page.more
             }
             addOldPreviews()
         } catch (_: IOException) {
@@ -298,7 +300,10 @@ object Repo {
         page.isNotEmpty()
     }
 
-    suspend fun search(q: String) = withContext(Dispatchers.IO) { db.search(q) }
+    suspend fun search(q: String): List<Message> {
+        val mine = outbox.value
+        return withContext(Dispatchers.IO) { db.search(q, mine) }
+    }
 
     private fun expired(e: ApiException): Boolean {
         if (e.status != 401) return false
@@ -334,7 +339,7 @@ object Repo {
         outbox.value = emptyList()
         progress.value = emptyMap()
         cursor = 0
-        complete = false
+        complete.value = false
         atStart = false
         checkedOld = false
         withContext(disk) {
