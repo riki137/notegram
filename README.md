@@ -40,7 +40,7 @@ Write on a plane, it's sent when you land. An upload that breaks at 80% continue
 Paste a screenshot, drop a pile of files, pick from the emoji panel. Photos make albums, videos, GIFs and animated WebP play in the chat. PDF, HTML, APK or anything else is a file you can open or save. There's search, editing, `inline code` and code blocks too.
 
 ### Native on Android
-Kotlin and Jetpack Compose, not a website in a box. It's in the system share menu, and an APK you sent to yourself opens straight in the installer. The whole app is 5 MB.
+Kotlin and Jetpack Compose, not a website in a box. It's in the system share menu, so anything on the phone is two taps from your notes. The whole app is 5 MB.
 
 ### Ready before you click
 On Windows and macOS it starts hidden when you log in, so it opens instantly. To turn that off: Settings, Apps, Startup on Windows, or System Settings, General, Login Items on macOS.
