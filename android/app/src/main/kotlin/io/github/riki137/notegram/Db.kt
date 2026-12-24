@@ -47,6 +47,10 @@ class Db(context: Context) : SQLiteOpenHelper(context, "notegram.db", null, 1) {
     fun get(id: String): Message? = readableDatabase.rawQuery("SELECT json FROM message WHERE id = ?", arrayOf(id))
         .use { c -> if (c.moveToFirst()) json.decodeFromString<Message>(c.getString(0)) else null }
 
+    /** Links that still have no title. */
+    fun withoutPreview(): List<Message> = readableDatabase.rawQuery("""SELECT json FROM message WHERE deleted = 0 AND json LIKE '%"title":""%'""", null)
+        .use { c -> buildList { while (c.moveToNext()) add(json.decodeFromString<Message>(c.getString(0))) } }
+
     // ponytail: reads all notes for every search. Keep an index if someone has enough of them to notice.
     /** Newest first. */
     fun search(query: String): List<Message> {
@@ -55,7 +59,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "notegram.db", null, 1) {
             buildList {
                 while (size < 100 && c.moveToNext()) {
                     val m = json.decodeFromString<Message>(c.getString(0))
-                    if (matches((m.files.map { it.name } + m.body).joinToString("\n"))) add(m)
+                    if (matches((m.files.map { it.name } + m.body + m.preview?.title.orEmpty() + m.preview?.description.orEmpty()).joinToString("\n"))) add(m)
                 }
             }
         }

@@ -33,6 +33,13 @@ function trimLink(url: string) {
   }
 }
 
+/** The address, when the message is a single link and nothing else. */
+export function onlyLink(body: string) {
+  const url = body.trim();
+  if (!/^(https?:\/\/|www\.)[^\s<>"]+$/.test(url) || trimLink(url) !== url) return null;
+  return url.startsWith("www.") ? `https://${url}` : url;
+}
+
 /** One to three emoji and nothing else are shown large. */
 export function isBigEmoji(body: string) {
   const s = body.trim();

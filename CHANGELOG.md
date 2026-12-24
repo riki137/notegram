@@ -5,6 +5,7 @@
 ### Added
 - end-to-end encryption of notes, file names and files in all apps, only with algorithms that are safe against quantum computers
 - notes from 0.1 are encrypted after the first sign-in, every device asks for the password once after this update
+- a note with nothing but a link shows the title and description of the page, search finds them too. The desktop or Android app opens the page, not the server
 - search keeps the notes on the screen: it jumps to the newest match, highlights it, and steps to older and newer ones
 - jump to a date from the search
 - `notegram erase <name>` - deletes an account's notes, so it can start again when the password is lost

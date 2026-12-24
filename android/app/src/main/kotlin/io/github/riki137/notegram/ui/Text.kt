@@ -71,6 +71,15 @@ fun trimLink(link: String): String {
     return url
 }
 
+private val link = Regex("""(?:https?://|www\.)[^\s<>"]+""")
+
+/** The address, when the message is a single link and nothing else. */
+fun onlyLink(body: String): String? {
+    val url = body.trim()
+    if (!link.matches(url) || trimLink(url) != url) return null
+    return if (url.startsWith("www.")) "https://$url" else url
+}
+
 /** One to three emoji and nothing else are shown large. */
 fun isBigEmoji(body: String): Boolean {
     val s = body.filterNot(Char::isWhitespace)

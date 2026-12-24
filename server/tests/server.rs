@@ -232,6 +232,17 @@ fn messages_edit_delete_and_page() {
     assert_eq!(me.call("PATCH", &format!("/api/messages/{a}"), json!({ "data": "changed" })).1["data"], "changed");
     assert_eq!(me.call("PUT", &format!("/api/messages/{}", uuid()), json!({ "data": "" })).0, 400);
 
+    // A link preview changes only the version it was made for, and isn't an edit.
+    let c = uuid();
+    let (path, seq) = (format!("/api/messages/{c}"), |m: &Value| m["seq"].as_i64().unwrap());
+    let first = me.call("PUT", &path, json!({ "data": "c" })).1;
+    let second = me.call("PATCH", &path, json!({ "data": "with preview", "seq": seq(&first) })).1;
+    assert_eq!((&second["data"], &second["edited_at"]), (&json!("with preview"), &Value::Null));
+    assert!(seq(&second) > seq(&first));
+    assert_eq!(me.call("PATCH", &path, json!({ "data": "late", "seq": seq(&first) })).1, second);
+    assert_eq!(me.call("DELETE", &path, Value::Null).0, 204);
+    assert_eq!(me.call("PATCH", &path, json!({ "data": "late", "seq": seq(&second) })).1["data"], Value::Null);
+
     // Deleting removes the bytes, and wins over a late edit or create.
     assert!(server.dir.join("files").join(&file).exists());
     assert_eq!(me.call("DELETE", &format!("/api/messages/{b}"), Value::Null).0, 204);

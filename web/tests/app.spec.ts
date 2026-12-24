@@ -1,7 +1,7 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Browser, type Page } from "@playwright/test";
 import { networkInterfaces } from "node:os";
 import { renderSVG } from "uqr";
-import { test } from "./server";
+import { test, type Server } from "./server";
 
 const note = (p: Page) => p.getByLabel("Note", { exact: true });
 const bubbles = (p: Page) => p.locator("article");
@@ -59,6 +59,60 @@ test("a note reaches another device at once @phone", async ({ server, browser })
   await expect(phone.getByRole("link")).toHaveAttribute("href", "https://example.com/a_(b)");
   await expect(saved(pc)).toHaveCount(2);
   await expect(note(pc)).toHaveValue("");
+});
+
+/** The desktop app's page with a stand-in for its native part, which opens pages. */
+async function desktop(server: Server, browser: Browser, preview: (url: string) => unknown) {
+  const app = await (await browser.newContext()).newPage();
+  await app.exposeFunction("preview", preview);
+  await app.addInitScript(() => {
+    const invoke = async (command: string, args: { url: string }) => (command === "preview" ? (window as any).preview(args.url) : null);
+    (window as any).__TAURI__ = { core: { invoke }, event: { listen: async () => {} } };
+  });
+  await app.goto(server.url);
+  await app.getByLabel("Server address").fill(server.url);
+  await app.getByRole("button", { name: "Continue" }).click();
+  await server.signIn(app);
+  await note(app).waitFor();
+  return app;
+}
+
+test("a link sent from a browser gets its title from the desktop app @phone", async ({ server, browser }) => {
+  const url = "https://marmalade.example/a";
+  const [pc, phone] = [await server.device(browser), await server.device(browser)];
+  await write(pc, "https://empty.example");
+  await write(pc, url);
+  await expect(bubbles(phone)).toHaveCount(2);
+  await expect(phone.getByRole("link").last()).toHaveText(url);
+
+  const opened: string[] = [];
+  const pages: Record<string, unknown> = { [url]: { title: "Marmalade", description: "Seville oranges & sugar" } };
+  const app = await desktop(server, browser, (u) => (opened.push(u), pages[u] ?? null));
+  for (const p of [pc, phone, app]) {
+    await expect(p.getByRole("link").last()).toHaveText("MarmaladeSeville oranges & sugarmarmalade.example");
+    await expect(p.getByRole("link").last()).toHaveAttribute("href", url);
+    await expect(p.getByText("edited")).toHaveCount(0);
+  }
+  expect(server.disk().includes("Marmalade")).toBe(false);
+  await pc.getByRole("link").last().click({ button: "right" });
+  await expect(pc.getByRole("menuitem")).toHaveText(["Copy link", "Edit", "Select", "Delete"]);
+  await pc.keyboard.press("Escape");
+
+  // Sent while the app is open. Text around a link: no preview.
+  pages["https://www.jam.example"] = { title: "Jam", description: "" };
+  await write(pc, `read ${url}`);
+  await write(pc, "www.jam.example");
+  await expect(phone.getByRole("link").last()).toHaveText("Jamjam.example");
+  await expect(bubbles(phone).nth(2)).toContainText(`read ${url}`);
+  await pc.getByText("read", { exact: false }).last().click({ button: "right", position: { x: 20, y: 10 } });
+  await expect(pc.getByRole("menuitem", { name: "Copy text" })).toBeVisible();
+  await pc.keyboard.press("Escape");
+
+  // Every page is opened once, also after the app starts again.
+  await app.reload();
+  await expect(app.getByRole("link").last()).toHaveText("Jamjam.example");
+  await write(pc, "https://last.example");
+  await expect.poll(() => opened).toEqual(["https://empty.example", url, "https://www.jam.example", "https://last.example"]);
 });
 
 test("pasted and dropped files arrive as an album and file cards", async ({ server, browser }) => {

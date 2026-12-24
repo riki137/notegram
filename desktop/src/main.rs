@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod preview;
+
 use aes_gcm::{aead::Aead, Aes256Gcm, KeyInit, Nonce};
 use std::{
     collections::HashSet,
@@ -181,6 +183,12 @@ fn open_link(app: AppHandle, url: String) -> Result<()> {
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
+/// The title and description of a page, for a note that is only a link.
+#[tauri::command(async)]
+fn preview(url: String) -> Result<Option<preview::Preview>> {
+    preview::fetch(&url, preview::public_only)
+}
+
 #[tauri::command(async)]
 fn read_file(dropped: State<Dropped>, path: PathBuf) -> Result<Response> {
     if !dropped.0.lock().unwrap().contains(&path) {
@@ -310,7 +318,7 @@ fn main() {
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::all() - StateFlags::VISIBLE).build())
         .manage(Dropped::default())
         .manage(started)
-        .invoke_handler(tauri::generate_handler![save_file, open_file, open_link, read_file, clipboard_image, ready])
+        .invoke_handler(tauri::generate_handler![save_file, open_file, open_link, preview, read_file, clipboard_image, ready])
         .register_asynchronous_uri_scheme_protocol("stream", |_, request, responder| {
             std::thread::spawn(move || {
                 let failed = |_| HttpResponse::builder().status(400).body(Vec::new()).expect("a valid response");

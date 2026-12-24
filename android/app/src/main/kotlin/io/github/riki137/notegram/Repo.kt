@@ -12,6 +12,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import coil3.SingletonImageLoader
+import io.github.riki137.notegram.ui.onlyLink
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +44,9 @@ import kotlin.random.Random
 
 private const val PAGE = 60
 private const val MIN_CHUNK = 256L * 1024
+
+/** After this long, a page that can't be reached is left as a plain link. */
+private const val GIVE_UP = 7 * 24 * 3600_000L
 
 /** Local data, the connection and the outbox. The same rules as web/src/lib/sync.ts. State changes on the main thread only. */
 @SuppressLint("StaticFieldLeak") // the application context lives as long as the process
@@ -191,6 +195,7 @@ object Repo {
         }
         cursor = batch.cursor
         show(messages)
+        addPreviews(messages)
         if (!online.value) {
             online.value = true
             wake.tryEmit(Unit) // the outbox may be waiting for the server to come back
@@ -221,6 +226,48 @@ object Repo {
         cursor = page.cursor
     }
 
+    private val tried = HashSet<Pair<String, Long>>()
+    private val previews = Mutex()
+
+    /**
+     * The sender only marks a single link. The first device that can open pages adds the title, for all the others too.
+     * An unreachable page is tried again when the app is started the next time.
+     */
+    private fun addPreviews(messages: List<Message>) {
+        for (m in messages) {
+            val url = onlyLink(m.body)
+            if (url == null || m.preview == null || m.preview.title.isNotEmpty() || !tried.add(m.id to m.seq)) continue
+            scope.launch {
+                try {
+                    previews.withLock { addPreview(m, url) }
+                } catch (_: IOException) {
+                } catch (_: ApiException) {
+                } catch (_: IllegalArgumentException) { // not a valid address
+                }
+            }
+        }
+    }
+
+    private suspend fun addPreview(m: Message, url: String) {
+        val notes = api.session.notes
+        val preview = try {
+            fetchPreview(url)
+        } catch (e: IOException) {
+            if (System.currentTimeMillis() - (m.edited_at ?: m.created_at) < GIVE_UP) throw e
+            null
+        }
+        // The server ignores it if the note has changed in the meantime. The result arrives through the stream.
+        api.call<WireMessage>("PATCH", "/api/messages/${m.id}", obj("data" to notes.seal(m.id, Content(m.body, m.files, preview)), "seq" to m.seq))
+    }
+
+    /** Links that arrived with the history, or whose page couldn't be reached the last time. */
+    private var checkedOld = false
+    private suspend fun addOldPreviews() {
+        if (checkedOld || !complete) return
+        checkedOld = true
+        addPreviews(withContext(disk) { db.withoutPreview() })
+    }
+
     private suspend fun backfill() {
         try {
             var before = withContext(disk) { db.meta("oldest") } ?: return
@@ -231,6 +278,7 @@ object Repo {
                 atStart = false // more to scroll to
                 complete = !page.more
             }
+            addOldPreviews()
         } catch (_: IOException) {
         } catch (e: ApiException) {
             expired(e)
@@ -288,6 +336,7 @@ object Repo {
         cursor = 0
         complete = false
         atStart = false
+        checkedOld = false
         withContext(disk) {
             db.clear(outboxToo = true)
             File(context.filesDir, "outbox").deleteRecursively()
@@ -433,7 +482,8 @@ object Repo {
             withTimeoutOrNull(10_000) { outbox.first { all -> all.none { it.lane == Lane.Text && it.n < op.n && it.error == null } } }
         }
         val notes = api.session.notes
-        val data = notes.seal(op.id, Content(op.body, files))
+        val preview = if (files.isEmpty() && onlyLink(op.body) != null) Preview() else null
+        val data = notes.seal(op.id, Content(op.body, files, preview))
         val saved = if (op.kind == Kind.Edit) {
             api.call<WireMessage>("PATCH", path, obj("data" to data))
         } else {

@@ -105,6 +105,8 @@ fn owner(tx: &Transaction, id: &str) -> Result<Option<i64>> {
 #[derive(Deserialize)]
 pub struct Edit {
     data: String,
+    /// Set when a device adds a link preview to this version of the note. It's not an edit, and a newer version wins.
+    seq: Option<i64>,
 }
 
 pub async fn edit(
@@ -124,8 +126,9 @@ pub async fn edit(
             }
             let seq = next_seq(&tx, user.id)?;
             let changed = tx.execute(
-                "UPDATE message SET data = ?, body = '', edited_at = ?, seq = ? WHERE id = ? AND deleted_at IS NULL",
-                params![e.data, now(), seq, id],
+                "UPDATE message SET data = ?1, body = '', edited_at = iif(?2 IS NULL, ?3, edited_at), seq = ?4
+                 WHERE id = ?5 AND deleted_at IS NULL AND (?2 IS NULL OR seq = ?2)",
+                params![e.data, e.seq, now(), seq, id],
             )?;
             let json = one(&tx, &id)?;
             if changed == 1 {

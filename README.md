@@ -31,6 +31,7 @@ The server runs in Docker, a Raspberry Pi is more than enough. On an iPhone it r
 - Send text, photos, videos, GIFs and any other file. Paste a screenshot or drop in a whole pile.
 - Write without a connection. Notes are sent once you're back online, and an interrupted upload continues where it stopped.
 - Search, edit and delete notes, also offline. `Inline code` and code blocks work too.
+- A note with nothing but a link shows the page's title and description.
 - Share to Notegram from any Android app.
 - Sign in on your phone by scanning a QR code.
 - Add more people to the same server, each has their own private notes.
@@ -117,6 +118,12 @@ There are two limits. The web app itself comes from the server, so someone who c
 ### Is it safe against quantum computers?
 
 Yes, as far as anyone knows today. Quantum computers break public-key cryptography, and the encryption of notes doesn't use any. It's all AES-256-GCM, HMAC-SHA256 and Argon2id. HTTPS is separate and depends on your proxy and browser, but it only carries what is already encrypted.
+
+### Does it open the links I save?
+
+Only when a note is a single link. The desktop or Android app opens the page, reads its title and description and stores them encrypted in the note. Browsers don't allow that, so a link sent from a browser or an iPhone stays plain until one of those apps is opened.
+
+The server never sees the link. The website sees the IP address of your device, the same as when you open the page yourself. The apps never do this with addresses in your home network.
 
 ### Does it work offline?
 

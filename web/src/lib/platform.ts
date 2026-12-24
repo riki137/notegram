@@ -3,7 +3,7 @@ import { fileUrl, isDesktop, server } from "./api";
 import { setMeta } from "./db";
 import { loadFile } from "./media";
 import { store } from "./store.svelte";
-import type { FileInfo } from "./types";
+import type { FileInfo, Preview } from "./types";
 
 /** The few things a browser tab and the desktop app do differently. */
 const invoke = (command: string, args?: object): Promise<any> => (window as any).__TAURI__.core.invoke(command, args);
@@ -101,6 +101,9 @@ export function openLink(e: MouseEvent, url: string) {
   e.preventDefault();
   void invoke("open_link", { url });
 }
+
+/** Null when the page has no title. Throws when it can't be reached. Browsers don't let a page read other sites. */
+export const fetchPreview: ((url: string) => Promise<Preview | null>) | null = isDesktop ? (url) => invoke("preview", { url }) : null;
 
 export async function copy(text: string) {
   try {

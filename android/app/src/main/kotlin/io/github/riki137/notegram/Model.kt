@@ -35,14 +35,14 @@ data class Message(
     /** The account's change number, or 0 while the message only exists on this device. */
     val seq: Long = 0,
     val files: List<FileInfo> = emptyList(),
-    /** Only when the body is a single link. The server adds it a moment after the message is saved. */
+    /** Only when the body is a single link. The title is empty until a device that can open pages adds it. */
     val preview: Preview? = null,
 )
 
-@Serializable data class Preview(val url: String, val title: String, val description: String)
+@Serializable data class Preview(val title: String = "", val description: String = "")
 
 /** What is encrypted in [WireMessage.data]. */
-@Serializable data class Content(val body: String = "", val files: List<FileInfo> = emptyList())
+@Serializable data class Content(val body: String = "", val files: List<FileInfo> = emptyList(), val preview: Preview? = null)
 
 /** A message as the server has it. */
 @Serializable
@@ -56,7 +56,7 @@ data class WireMessage(
 ) {
     fun open(notes: Notes): Message {
         val content = if (data == null) Content() else notes.open(id, data) ?: Content("This note can't be decrypted.")
-        return Message(id, content.body, created_at, edited_at, deleted, seq, content.files)
+        return Message(id, content.body, created_at, edited_at, deleted, seq, content.files, content.preview)
     }
 }
 

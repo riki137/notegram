@@ -2,7 +2,9 @@ import { notes, setKey } from "./account";
 import { api, ApiError, headers, server, toError, uuid } from "./api";
 import * as db from "./db";
 import type { Prepared } from "./media";
+import { fetchPreview } from "./platform";
 import { store } from "./store.svelte";
+import { onlyLink } from "./text";
 import type { FileInfo, Me, Message, Op, WireMessage } from "./types";
 import { sendFile } from "./upload";
 
@@ -51,7 +53,7 @@ async function follow() {
   for (let attempt = 0; running; attempt++) {
     try {
       if (!cursor) await firstLoad();
-      void backfill();
+      void backfill().then(addOldPreviews);
       stream = new AbortController();
       lastByte = Date.now();
       const res = await fetch(`${server.url}/api/events?since=${cursor}`, {
@@ -115,6 +117,44 @@ function receive(batch: { messages: WireMessage[]; cursor: number; reset: boolea
   store.merge(messages);
   // Messages and cursor are stored together: the cursor never points past something we don't have.
   if (messages.length) void db.saveMessages(messages, { cursor });
+  addPreviews(messages);
+}
+
+/** After this long, a page that can't be reached is left as a plain link. */
+const GIVE_UP = 7 * 24 * 3600_000;
+const tried = new Set<string>();
+let previews = Promise.resolve();
+
+/**
+ * The sender only marks a single link. The first device that can open pages adds the title, for all the others too.
+ * An unreachable page is tried again when the app is opened the next time.
+ */
+function addPreviews(messages: Message[]) {
+  for (const m of messages) {
+    const url = onlyLink(m.body);
+    const version = `${m.id} ${m.seq}`;
+    if (!fetchPreview || !url || !m.preview || m.preview.title || tried.has(version)) continue;
+    tried.add(version);
+    previews = previews.then(() => addPreview(m, url)).catch(() => {});
+  }
+}
+
+async function addPreview(m: Message, url: string) {
+  const mine = notes!;
+  const preview = await fetchPreview!(url).catch((e) => {
+    if (Date.now() - (m.edited_at ?? m.created_at) < GIVE_UP) throw e;
+    return null;
+  });
+  // The server ignores it if the note has changed in the meantime. The result arrives through the stream.
+  await api("PATCH", `/api/messages/${m.id}`, { data: mine.seal(m.id, { body: m.body, files: m.files, preview }), seq: m.seq });
+}
+
+/** Links that arrived with the history, or whose page couldn't be reached the last time. */
+let checkedOld = false;
+async function addOldPreviews() {
+  if (!fetchPreview || checkedOld || !store.complete) return;
+  checkedOld = true;
+  addPreviews((await db.allMessages()) ?? []);
 }
 
 /** A new device shows the latest messages at once. Everything older follows in backfill(). */
@@ -181,7 +221,7 @@ function signedOut(e: unknown) {
 }
 
 export async function stop() {
-  running = false;
+  running = checkedOld = false;
   stream?.abort("stop");
   for (const a of aborts.values()) a.abort();
   wake();
@@ -310,7 +350,8 @@ async function deliver(op: Op, signal: AbortSignal) {
   const earlier = () => op.lane === "upload" && store.outbox.some((o) => o.lane === "text" && o.n < op.n && !o.error);
   for (let i = 0; i < 100 && earlier() && !signal.aborted; i++) await new Promise((r) => setTimeout(r, 100));
   signal.throwIfAborted();
-  const data = notes!.seal(op.id, { body: op.body, files });
+  const preview = !files.length && onlyLink(op.body) ? { title: "", description: "" } : null;
+  const data = notes!.seal(op.id, { body: op.body, files, preview });
   const saved = open(
     op.kind === "edit"
       ? await api<WireMessage>("PATCH", path, { data })
