@@ -4,22 +4,22 @@
 
 <p align="center">
   <a href="https://github.com/riki137/notegram/releases/latest"><img src="https://img.shields.io/github/v/release/riki137/notegram?label=release&color=F6B21B&labelColor=1C2326" alt="Latest release"></a>&nbsp;
-  <a href="#your-server-cant-read-your-notes"><img src="https://img.shields.io/badge/encryption-end--to--end-F6B21B?labelColor=1C2326" alt="Encryption: end-to-end"></a>&nbsp;
+  <a href="#your-server-cant-read-your-notes"><img src="https://img.shields.io/badge/encryption-end--to--end,_post--quantum-F6B21B?labelColor=1C2326" alt="Encryption: end-to-end, post-quantum"></a>&nbsp;
   <a href="https://github.com/riki137/notegram/pkgs/container/notegram"><img src="https://img.shields.io/badge/docker_image-3_MB-F6B21B?labelColor=1C2326" alt="Docker image: 3 MB"></a>&nbsp;
   <a href="#how-small-and-fast-is-it"><img src="https://img.shields.io/badge/server_RAM-~3_MB-F6B21B?labelColor=1C2326" alt="Server RAM: about 3 MB"></a>&nbsp;
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-F6B21B?labelColor=1C2326" alt="License: GPL-3.0"></a>
 </p>
 
 <p align="center">
+  <a href="#download-the-apps">Download the apps</a> ·
   <a href="#your-server-cant-read-your-notes">Encryption</a> ·
   <a href="#install-the-server-with-docker">Install</a> ·
-  <a href="#download-the-apps">Download the apps</a> ·
   <a href="#questions">Questions</a>
 </p>
 
 Notegram is for the things you'd otherwise send to yourself: a link, a photo, a shopping list, a PDF you need on the other computer. Write a note on one device and it shows up on the others. In between, nobody can read it, not even your own server.
 
-- **Your notes never leave your device unencrypted.** Text, photos, files and even their names are locked before they're sent. The server stores and passes on data it can't open.
+- **Your notes never leave your device unencrypted.** Text, photos, files and even their names are locked before they're sent. The server stores and passes on data it can't open. The encryption is post-quantum, so a future quantum computer shouldn't open it either.
 - **Uses about 3 MB of RAM on your server.** It's a single Rust binary with SQLite.
 - **Native Android app, no HTML inside.** Written in Kotlin, with your notes on screen in 0.3 s.
 - **Extremely fast desktop apps, open in under 0.5 s.** For Windows, macOS and Linux, up to 5 MB each and no Electron.
@@ -27,6 +27,39 @@ Notegram is for the things you'd otherwise send to yourself: a link, a photo, a 
 If you use Saved Messages in Telegram as a notebook, this is the same idea on your own server. Telegram can read what you save there, because Saved Messages aren't end-to-end encrypted. Here only your devices can. It's a separate app, it doesn't connect to Telegram and you don't need an account there.
 
 The server runs in Docker, a Raspberry Pi is more than enough. On an iPhone it runs in the browser. All of it is free and open source, with no telemetry.
+
+## Download the apps
+
+<p align="center">
+  <a href="https://github.com/riki137/notegram/releases/latest/download/Notegram.apk"><img src="https://img.shields.io/badge/Android-.apk-F6B21B?style=for-the-badge&logo=android&logoColor=F6B21B&labelColor=1C2326" width="244" alt="Download Notegram for Android, .apk"></a>&nbsp;
+  <a href="#iphone"><img src="https://img.shields.io/badge/iPhone-web_app-F6B21B?style=for-the-badge&logo=apple&logoColor=F6B21B&labelColor=1C2326" width="274" alt="Notegram for iPhone, install the web app"></a><br>
+  <a href="https://github.com/riki137/notegram/releases/latest/download/Notegram_x64-setup.exe"><img src="https://img.shields.io/badge/Windows-.exe-F6B21B?style=for-the-badge&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI0Y2QjIxQiI%2BPHBhdGggZD0iTTAgMGgxMXYxMUgwek0xMyAwaDExdjExSDEzek0wIDEzaDExdjExSDB6TTEzIDEzaDExdjExSDEzeiIvPjwvc3ZnPg%3D%3D&labelColor=1C2326" width="249" alt="Download Notegram for Windows, .exe"></a>&nbsp;
+  <a href="https://github.com/riki137/notegram/releases/latest/download/Notegram_universal.dmg"><img src="https://img.shields.io/badge/macOS-.dmg-F6B21B?style=for-the-badge&logo=apple&logoColor=F6B21B&labelColor=1C2326" width="226" alt="Download Notegram for macOS, .dmg"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/riki137/notegram/releases/latest/download/Notegram_amd64.deb"><img src="https://img.shields.io/badge/Debian,_Ubuntu-.deb_amd64-F6B21B?style=for-the-badge&logo=debian&logoColor=F6B21B&labelColor=1C2326" alt="Download Notegram for Debian and Ubuntu, .deb for amd64"></a>&nbsp;
+  <a href="https://github.com/riki137/notegram/releases/latest/download/Notegram_arm64.deb"><img src="https://img.shields.io/badge/Debian,_Ubuntu-.deb_arm64-F6B21B?style=for-the-badge&logo=debian&logoColor=F6B21B&labelColor=1C2326" alt="Download Notegram for Debian and Ubuntu, .deb for arm64"></a><br>
+  <a href="https://github.com/riki137/notegram/releases/latest/download/Notegram.x86_64.rpm"><img src="https://img.shields.io/badge/Fedora-.rpm_x86__64-F6B21B?style=for-the-badge&logo=fedora&logoColor=F6B21B&labelColor=1C2326" alt="Download Notegram for Fedora, .rpm for x86_64"></a>&nbsp;
+  <a href="https://github.com/riki137/notegram/releases/latest/download/Notegram.aarch64.rpm"><img src="https://img.shields.io/badge/Fedora-.rpm_aarch64-F6B21B?style=for-the-badge&logo=fedora&logoColor=F6B21B&labelColor=1C2326" alt="Download Notegram for Fedora, .rpm for aarch64"></a><br>
+  <a href="https://github.com/riki137/notegram/releases/latest/download/Notegram_x86_64.flatpak"><img src="https://img.shields.io/badge/Other_Linux-.flatpak_x86__64-F6B21B?style=for-the-badge&logo=flatpak&logoColor=F6B21B&labelColor=1C2326" alt="Download Notegram for other Linux distributions, .flatpak for x86_64"></a>&nbsp;
+  <a href="https://github.com/riki137/notegram/releases/latest/download/Notegram_aarch64.flatpak"><img src="https://img.shields.io/badge/Other_Linux-.flatpak_aarch64-F6B21B?style=for-the-badge&logo=flatpak&logoColor=F6B21B&labelColor=1C2326" alt="Download Notegram for other Linux distributions, .flatpak for aarch64"></a>
+</p>
+
+The buttons download the latest version, on iPhone you [install it from Safari](#iphone). The apps connect to your own server, so [set up the server](#install-the-server-with-docker) first.
+
+- Windows: the app isn't signed, so SmartScreen asks. Click "More info", then "Run anyway".
+- macOS 13.3+: the app isn't notarized, so the first start is blocked. Allow it in System Settings, Privacy & Security, "Open Anyway".
+
+Android has to be 10 or newer. Anywhere else, open your server in a browser.
+
+To sign in on a phone, open Settings, Devices on the computer, press "Show code" and scan it with the phone's camera.
+
+The apps don't update themselves yet, all versions are in [Releases](https://github.com/riki137/notegram/releases).
+
+### iPhone
+
+Notegram runs on iPhone as a web app, with its own icon on the Home Screen. It works offline too. Open your server in Safari, tap Share, then Add to Home Screen. The server needs [HTTPS](#set-up-https) for it.
 
 ## Your server can't read your notes
 
@@ -42,7 +75,9 @@ So a stolen disk, a leaked backup or a copy of your rented VPS doesn't give away
 
 You don't have to set anything up. Encryption is always on, there is no switch for it and no extra passphrase to remember. Search still goes through all your notes, and a new phone gets the key from a QR code.
 
-Notes and files are encrypted with AES-256-GCM. The key is random and locked with your password through Argon2id, the details are in [crypto.ts](web/src/lib/crypto.ts). There is no public-key cryptography in it, and that's the part quantum computers are expected to break.
+Notes and files are encrypted with AES-256-GCM. The key is random and locked with your password through Argon2id, the details are in [crypto.ts](web/src/lib/crypto.ts).
+
+The encryption is also post-quantum. Quantum computers are expected to break public-key cryptography, and the encryption of notes doesn't use any, only symmetric ciphers with 256-bit keys. Someone who copies your data today and waits for a quantum computer still has to guess your password. HTTPS is separate and depends on your proxy and browser, but the notes it carries are already encrypted.
 
 ### What it doesn't protect
 
@@ -75,23 +110,6 @@ Then open `http://<your server>:8080` and choose a name and password. That's the
 
 > [!IMPORTANT]
 > If the server is reachable from the internet, set `NOTEGRAM_USER` and `NOTEGRAM_PASSWORD` in `compose.yaml` before the first start. Otherwise whoever opens it first can create the account. Then change the password in Settings, so the server doesn't know the one you use.
-
-## Download the apps
-
-Get the file for your system from the [latest release](https://github.com/riki137/notegram/releases/latest).
-
-| Device | What to do |
-|---|---|
-| Android 10+ | Install the `.apk` |
-| iPhone | Open your server in Safari, then Share, Add to Home Screen. Needs [HTTPS](#set-up-https) |
-| Windows | Run the `.exe`. It isn't signed, so SmartScreen asks: "More info", then "Run anyway" |
-| macOS 13.3+ | Open the `.dmg`. It isn't notarized, so the first start is blocked: System Settings, Privacy & Security, "Open Anyway" |
-| Linux | Install the `.deb`, `.rpm` or `.flatpak` |
-| Anything else | Open your server in a browser |
-
-To sign in on a phone, open Settings, Devices on the computer, press "Show code" and scan it with the phone's camera.
-
-The apps don't update themselves yet, new versions are in [Releases](https://github.com/riki137/notegram/releases).
 
 ## Set up HTTPS
 

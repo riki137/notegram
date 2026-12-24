@@ -9,8 +9,10 @@
 - search keeps the notes on the screen: it jumps to the newest match, highlights it, and steps to older and newer ones
 - jump to a date from the search
 - `notegram erase <name>` - deletes an account's notes, so it can start again when the password is lost
+- Flatpak for ARM computers
 
 ### Changed
+- names of the downloaded files don't contain the version, so a link to the latest one always works
 - update the server before the apps, 0.1 apps don't work with the new server and the other way around
 - after `notegram passwd`, the first sign-in has to be on a device that already has the notes
 - search works offline, goes through all your notes, and shows all matches instead of the newest 100
