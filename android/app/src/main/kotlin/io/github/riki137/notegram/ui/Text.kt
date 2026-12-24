@@ -1,5 +1,8 @@
 package io.github.riki137.notegram.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -9,6 +12,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import java.text.Normalizer
 
 /** The same rules as web/src/lib/text.ts. */
 private val token = Regex("""```(?:[\w+-]*\n)?([\s\S]+?)```|`([^`\n]+)`|((?:https?://|www\.)[^\s<>"]+)""")
@@ -74,3 +78,38 @@ fun isBigEmoji(body: String): Boolean {
     }
     return emoji && Regex("""\X""").findAll(s).count() <= 3
 }
+
+private val marks = Regex("""\p{M}""")
+private val word = Regex("""[\p{L}\p{N}\p{M}]+""")
+private fun fold(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(marks, "").lowercase()
+
+/** Where the search matched. The same rules as the server: beginnings of words, without diacritics. */
+fun matches(text: String, query: String): List<IntRange> {
+    val terms = word.findAll(query).map { fold(it.value) }.filter { it.isNotEmpty() }.sortedByDescending { it.length }.toList()
+    if (terms.isEmpty()) return emptyList()
+    return word.findAll(text).mapNotNull { w ->
+        val folded = fold(w.value)
+        val term = terms.firstOrNull(folded::startsWith) ?: return@mapNotNull null
+        var end = w.value.length
+        while (fold(w.value.take(end)).length > term.length) end--
+        w.range.first until w.range.first + end
+    }.toList()
+}
+
+/** What to highlight in the note that the search is showing. */
+val LocalSearch = compositionLocalOf { "" }
+
+@Composable
+fun marked(text: AnnotatedString): AnnotatedString {
+    val query = LocalSearch.current
+    if (query.isEmpty()) return text
+    return remember(text, query) {
+        buildAnnotatedString {
+            append(text)
+            for (r in matches(text.text, query)) addStyle(SpanStyle(color = OnMarigold, background = Marigold), r.first, r.last + 1)
+        }
+    }
+}
+
+@Composable
+fun marked(text: String) = marked(AnnotatedString(text))

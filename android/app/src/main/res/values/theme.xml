@@ -2,6 +2,7 @@
     <color name="canvas">#DFE5E7</color>
     <color name="marigold">#F6B21B</color>
     <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#7D5000</item>
         <item name="android:windowBackground">@color/canvas</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>

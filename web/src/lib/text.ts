@@ -40,3 +40,31 @@ export function isBigEmoji(body: string) {
   if (/[^\p{Emoji}\p{Emoji_Component}\u200d\ufe0f\s]|[0-9#*]/u.test(s)) return false;
   return [...new Intl.Segmenter().segment(s.replace(/\s/g, ""))].length <= 3;
 }
+
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const WORD = /[\p{L}\p{N}\p{M}]+/gu;
+
+/** Where the search matched, as [start, end]. The same rules as the server: beginnings of words, without diacritics. */
+export function matches(text: string, query: string): [number, number][] {
+  const terms = (query.match(WORD) ?? []).map(fold).sort((a, b) => b.length - a.length);
+  const found: [number, number][] = [];
+  for (const { 0: word, index } of text.matchAll(WORD)) {
+    const term = terms.find((t) => t && fold(word).startsWith(t));
+    if (!term) continue;
+    let end = word.length;
+    while (fold(word.slice(0, end)).length > term.length) end--;
+    found.push([index, index + end]);
+  }
+  return found;
+}
+
+/** Every second piece is a match. */
+export function split(text: string, query: string): string[] {
+  const pieces: string[] = [];
+  let at = 0;
+  for (const [start, end] of query ? matches(text, query) : []) {
+    pieces.push(text.slice(at, start), text.slice(start, end));
+    at = end;
+  }
+  return [...pieces, text.slice(at)];
+}
