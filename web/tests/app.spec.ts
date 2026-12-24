@@ -1,4 +1,6 @@
 import { expect, type Page } from "@playwright/test";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { networkInterfaces } from "node:os";
 import { test } from "./server";
 
@@ -58,6 +60,26 @@ test("a note reaches another device at once @phone", async ({ server, browser })
   await expect(phone.getByRole("link")).toHaveAttribute("href", "https://example.com/a_(b)");
   await expect(saved(pc)).toHaveCount(2);
   await expect(note(pc)).toHaveValue("");
+});
+
+test("a single link turns into a block with its title @phone", async ({ server, browser }) => {
+  const site = createServer((_, res) => res.setHeader("Content-Type", "text/html").end("<title>Marmalade</title><meta name=description content='Seville oranges &amp; sugar'>"));
+  await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${(site.address() as AddressInfo).port}/a`;
+  const [pc, phone] = [await server.device(browser), await server.device(browser)];
+  await write(pc, url);
+  for (const p of [pc, phone]) {
+    await expect(p.getByRole("link")).toHaveText("MarmaladeSeville oranges & sugar127.0.0.1");
+    await expect(p.getByRole("link")).toHaveAttribute("href", url);
+  }
+  await pc.getByRole("link").click({ button: "right" });
+  await expect(pc.getByRole("menuitem")).toHaveText(["Copy link", "Edit", "Select", "Delete"]);
+  await pc.keyboard.press("Escape");
+  await write(pc, `read ${url}`);
+  await expect(bubbles(phone).last()).toContainText(`read ${url}`);
+  await pc.getByText("read", { exact: false }).last().click({ button: "right", position: { x: 20, y: 10 } });
+  await expect(pc.getByRole("menuitem", { name: "Copy text" })).toBeVisible();
+  site.close();
 });
 
 test("pasted and dropped files arrive as an album and file cards", async ({ server, browser }) => {

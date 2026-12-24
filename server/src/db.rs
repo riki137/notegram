@@ -23,9 +23,11 @@ pub fn open(dir: &Path) -> Result<Connection> {
     let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version == 0 {
         db.execute_batch(&format!(
-            "BEGIN; {} PRAGMA user_version = 1; COMMIT;",
+            "BEGIN; {} PRAGMA user_version = 2; COMMIT;",
             include_str!("schema.sql")
         ))?;
+    } else if version == 1 {
+        db.execute_batch("BEGIN; ALTER TABLE message ADD COLUMN preview TEXT; PRAGMA user_version = 2; COMMIT;")?;
     }
     Ok(db)
 }

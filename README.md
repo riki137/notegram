@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/riki137/notegram/releases/latest"><img src="https://img.shields.io/github/v/release/riki137/notegram?label=release&color=F6B21B&labelColor=1C2326" alt="Latest release"></a>&nbsp;
-  <a href="https://github.com/riki137/notegram/pkgs/container/notegram"><img src="https://img.shields.io/badge/docker_image-3_MB-F6B21B?labelColor=1C2326" alt="Docker image: 3 MB"></a>&nbsp;
+  <a href="https://github.com/riki137/notegram/pkgs/container/notegram"><img src="https://img.shields.io/badge/docker_image-4_MB-F6B21B?labelColor=1C2326" alt="Docker image: 4 MB"></a>&nbsp;
   <a href="#how-small-and-fast-is-it"><img src="https://img.shields.io/badge/server_RAM-~3_MB-F6B21B?labelColor=1C2326" alt="Server RAM: about 3 MB"></a>&nbsp;
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-F6B21B?labelColor=1C2326" alt="License: GPL-3.0"></a>
 </p>
@@ -30,6 +30,7 @@ The server runs in Docker, a Raspberry Pi is more than enough. On an iPhone it r
 - Send text, photos, videos, GIFs and any other file. Paste a screenshot or drop in a whole pile.
 - Write without a connection. Notes are sent once you're back online, and an interrupted upload continues where it stopped.
 - Search, edit and delete notes. `Inline code` and code blocks work too.
+- A note with nothing but a link shows the page's title and description.
 - Share to Notegram from any Android app.
 - Sign in on your phone by scanning a QR code.
 - Add more people to the same server, each has their own private notes.
@@ -105,6 +106,10 @@ If you mount your own folder instead of the named volume, user 1000 has to be ab
 
 No. Whoever runs the server can read them, so run it yourself or use the server of someone you trust.
 
+### Does it open the links I save?
+
+Only when a note is a single link. Your server opens the page once, to read its title and description. It never connects to addresses in your home network, so those links stay as they are.
+
 ### Does it work offline?
 
 Yes, you can read the notes saved on the device and write new ones. In a browser or on an iPhone this needs HTTPS. Search always needs a connection.
@@ -125,8 +130,8 @@ On Windows and macOS it starts hidden when you log in, so it opens instantly. Yo
 
 | What | Measured |
 |---|---|
-| Server RAM with nobody connected | 2.5 MB |
-| Server RAM with 10 devices connected | under 4 MB |
+| Server RAM with nobody connected | 3.2 MB |
+| Server RAM with 10 devices connected | under 5 MB |
 | From sending a note to another device having it | 10 ms, plus your network |
 | Opening the Android app with 1000 notes | 0.3 s |
 | Opening the desktop apps | 0.2 to 0.45 s |

@@ -1,5 +1,6 @@
 package io.github.riki137.notegram.ui
 
+import android.net.Uri
 import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -50,6 +51,7 @@ import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
@@ -63,6 +65,7 @@ import coil3.compose.AsyncImage
 import io.github.riki137.notegram.FileInfo
 import io.github.riki137.notegram.Message
 import io.github.riki137.notegram.Op
+import io.github.riki137.notegram.Preview
 import io.github.riki137.notegram.Repo
 import io.github.riki137.notegram.blur
 import io.github.riki137.notegram.formatDuration
@@ -125,6 +128,13 @@ fun Bubble(m: Message, op: Op?, progress: Map<String, Float>, selecting: Boolean
                             if (big) {
                                 Text(m.body.trim(), Modifier.align(Alignment.End), fontSize = 46.sp, lineHeight = 54.sp)
                                 Box(Modifier.align(Alignment.End)) { stamp() }
+                            } else if (m.preview != null) {
+                                val uri = LocalUriHandler.current
+                                val press = Modifier.combinedClickable(
+                                    onClick = { if (selecting) actions.tap() else uri.openUri(m.preview.url) },
+                                    onLongClick = { actions.press(null) },
+                                )
+                                LinkCard(m.preview, press, stamp)
                             } else {
                                 val last = parts.lastOrNull()
                                 val long = { actions.press(null) }.takeUnless { selecting }
@@ -197,6 +207,22 @@ private fun WithStamp(text: AnnotatedString, long: (() -> Unit)?, stamp: @Compos
             }
         }
     })
+}
+
+@Composable
+private fun LinkCard(p: Preview, press: Modifier, stamp: @Composable () -> Unit) {
+    val c = LocalPalette.current
+    Column(press) {
+        Text(p.title, color = c.link, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (p.description.isNotEmpty()) {
+            Text(p.description, Modifier.padding(top = 2.dp), c.ink, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.Bottom) {
+            val site = remember(p.url) { Uri.parse(p.url).host.orEmpty().removePrefix("www.") }
+            Text(site, Modifier.weight(1f), c.quietOnNote, fontSize = 13.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            stamp()
+        }
+    }
 }
 
 @Composable

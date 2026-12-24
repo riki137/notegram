@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- a note with nothing but a link shows the title and description of the page, search finds them too
+
 ### Changed
 - Settings have separate pages for devices, people and the password
 - the code for signing in another device disappears once it's used, and says which device signed in
@@ -10,6 +13,7 @@
 
 ### Fixed
 - macOS app: deleting messages and removing people did nothing
+- right click on the text of a note opens its menu on a Mac too
 - messages in Settings were hidden behind it, and errors could be out of view
 - dragging the scrollbar could close Settings
 - the arrow in the send button was off center

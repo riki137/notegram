@@ -24,7 +24,7 @@ export class Server {
         s.close(() => resolve(port));
       });
     });
-    const env = { ...process.env, NOTEGRAM_DATA: this.dir, NOTEGRAM_PORT: `${this.port}`, NOTEGRAM_USER: "me", NOTEGRAM_PASSWORD: "password1" };
+    const env = { ...process.env, NOTEGRAM_DATA: this.dir, NOTEGRAM_PORT: `${this.port}`, NOTEGRAM_USER: "me", NOTEGRAM_PASSWORD: "password1", NOTEGRAM_PREVIEW_PRIVATE: "1" };
     this.child = spawn(binary, { env, stdio: "ignore" });
     while (!(await fetch(`${this.url}/api/status`).then((r) => r.ok, () => false))) await new Promise((r) => setTimeout(r, 20));
   }

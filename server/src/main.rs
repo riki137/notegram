@@ -1,6 +1,7 @@
 mod auth;
 mod db;
 mod files;
+mod preview;
 mod sync;
 
 use axum::{
@@ -29,6 +30,8 @@ pub struct App {
     // ponytail: one signal for all accounts; each wake-up costs one indexed lookup per open stream.
     changed: watch::Sender<()>,
     hashing: Semaphore,
+    /// A page takes up to 1 MB of memory while it is read.
+    previews: Semaphore,
     limits: auth::Limits,
 }
 
@@ -199,6 +202,7 @@ async fn serve(dir: PathBuf, port: &str) -> Result<()> {
         dir,
         changed: watch::Sender::new(()),
         hashing: Semaphore::new(1),
+        previews: Semaphore::new(2),
         limits: auth::Limits::default(),
     });
     let gc = app.clone();

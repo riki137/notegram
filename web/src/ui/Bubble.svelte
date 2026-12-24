@@ -15,6 +15,7 @@
   const visuals = $derived(m.files.filter(isVisual));
   const others = $derived(m.files.filter((f) => !isVisual(f)));
   const parts = $derived(parse(m.body));
+  const preview = $derived(m.preview);
   const big = $derived(!m.files.length && isBigEmoji(m.body));
   const op = $derived(store.pending(m.id));
   const selecting = $derived(ui.selected.size > 0);
@@ -38,6 +39,9 @@
     }, 420);
   }
   const cancel = () => clearTimeout(hold);
+
+  // Browsers on a Mac select the word under a right click, so only text selected before the click counts.
+  let selection = "";
 
   function clickCapture(e: MouseEvent) {
     if (!selecting && !held && !onpick) return;
@@ -64,10 +68,12 @@
   id="m-{m.id}"
   class={{ selected: ui.selected.has(m.id), flash: ui.highlight === m.id, selecting }}
   onclickcapture={clickCapture}
+  onpointerdown={() => (selection = String(getSelection()))}
   oncontextmenu={(e) => {
-    // Keep the browser's own menu for links and selected text.
-    if ((e.target as Element).closest("a[href]") || String(getSelection())) return;
+    // Keep the browser's own menu for selected text and links, except a preview, which fills the whole note.
+    if ((e.target as Element).closest("a[href]:not(.preview)") || selection) return;
     e.preventDefault();
+    getSelection()?.removeAllRanges();
     cancel();
     if (!selecting) menu(e);
   }}
@@ -98,7 +104,7 @@
       {#if f.mime.startsWith("audio/") && !op}<audio controls preload="none" src={fileUrl(f)}></audio>{/if}
     {/each}
     <div class="text">
-      {#each parts as p}{#if p.kind === "link"}<a href={p.url} target="_blank" rel="noopener noreferrer" onclick={(e) => openLink(e, p.url)}>{p.text}</a>{:else if p.kind === "code"}<code>{p.text}</code>{:else if p.kind === "block"}<pre>{p.text}</pre>{:else}{p.text}{/if}{/each}<span class="stamp">
+      {#if preview}<a class="preview" href={preview.url} title={preview.url} target="_blank" rel="noopener noreferrer" onclick={(e) => openLink(e, preview.url)}><strong>{preview.title}</strong>{#if preview.description}<span class="description">{preview.description}</span>{/if}<span class="site">{new URL(preview.url).hostname.replace(/^www\./, "")}</span></a>{:else}{#each parts as p}{#if p.kind === "link"}<a href={p.url} target="_blank" rel="noopener noreferrer" onclick={(e) => openLink(e, p.url)}>{p.text}</a>{:else if p.kind === "code"}<code>{p.text}</code>{:else if p.kind === "block"}<pre>{p.text}</pre>{:else}{p.text}{/if}{/each}{/if}<span class="stamp">
         {#if m.edited_at}<span>edited</span>{/if}<time datetime={new Date(m.created_at).toISOString()}>{time}</time>{#if op?.error}<span class="failed" title={op.error}><Icon name="alert" size={14} /></span>{:else if op}<span title="Waiting to be saved"><Icon name="clock" size={13} /></span>{:else}<span title="Saved"><Icon name="check" size={14} /></span>{/if}
       </span>
     </div>
@@ -112,6 +118,13 @@
   article { display: flex; justify-content: flex-end; align-items: center; gap: 2px; padding: 2px 12px; }
   .bubble { position: relative; max-width: min(480px, 86%); min-width: 0; padding: 7px 11px; border-radius: 14px 14px 4px 14px; background: var(--note); overflow-wrap: anywhere; }
   .text { white-space: pre-wrap; }
+  /* The site stays inline, so the time fits next to it. */
+  .preview { color: inherit; text-decoration: none; }
+  .preview strong, .description { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+  .preview strong { -webkit-line-clamp: 2; line-clamp: 2; font-weight: 600; color: var(--link); }
+  .preview:hover strong { text-decoration: underline; }
+  .description { -webkit-line-clamp: 3; line-clamp: 3; margin-top: 2px; font-size: 15px; }
+  .site { font-size: 13px; color: var(--quiet-on-note); }
   .media { overflow: hidden; }
   /* The picture decides the width and the caption wraps under it. */
   .media .text { width: 0; min-width: 100%; }

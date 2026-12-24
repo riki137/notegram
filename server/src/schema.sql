@@ -33,11 +33,12 @@ CREATE TABLE message (
   user_id    INTEGER NOT NULL REFERENCES user(id) ON DELETE CASCADE,
   thread_id  INTEGER NOT NULL REFERENCES thread(id) ON DELETE CASCADE,
   body       TEXT NOT NULL DEFAULT '',
-  search     TEXT NOT NULL DEFAULT '', -- body + file names
+  search     TEXT NOT NULL DEFAULT '', -- body + file names or preview
   created_at INTEGER NOT NULL, -- server time in ms, strictly increasing per account
   edited_at  INTEGER,
   deleted_at INTEGER,
-  seq        INTEGER NOT NULL
+  seq        INTEGER NOT NULL,
+  preview    TEXT -- JSON with url, title and description, when the body is only a link
 ) STRICT;
 CREATE UNIQUE INDEX message_seq ON message(user_id, seq);
 CREATE UNIQUE INDEX message_order ON message(user_id, created_at);

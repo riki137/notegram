@@ -2,7 +2,7 @@ use crate::{
     auth::User,
     db::{next_seq, now},
     files::{check_id, unlink},
-    App, Error, Result,
+    preview, App, Error, Result,
 };
 use axum::{
     body::Body,
@@ -21,7 +21,7 @@ const BATCH: usize = 200;
 /// A message as JSON, built by SQLite so rows go straight to the socket.
 const MESSAGE: &str = "json_object(
   'id', m.id, 'thread_id', m.thread_id, 'body', m.body, 'created_at', m.created_at, 'edited_at', m.edited_at,
-  'deleted', json(iif(m.deleted_at IS NULL, 'false', 'true')), 'seq', m.seq,
+  'deleted', json(iif(m.deleted_at IS NULL, 'false', 'true')), 'seq', m.seq, 'preview', json(m.preview),
   'files', (SELECT json_group_array(json_object(
       'id', f.id, 'name', f.name, 'mime', f.mime, 'size', f.size, 'width', f.width, 'height', f.height,
       'duration', f.duration, 'thumbhash', f.thumbhash, 'has_thumb', json(iif(f.has_thumb, 'true', 'false'))
@@ -55,6 +55,7 @@ pub async fn put(
         return Err(Error::bad("The message is empty"));
     }
     let a = app.clone();
+    let (link, body) = (id.clone(), if m.files.is_empty() { m.body.clone() } else { String::new() });
     let json = app
         .run(move |db| {
             let tx = db.transaction()?;
@@ -104,6 +105,7 @@ pub async fn put(
         })
         .await?;
     app.changed.send_replace(());
+    preview::start(&app, user.id, link, body);
     Ok(json_response(json))
 }
 
@@ -122,6 +124,7 @@ pub async fn edit(
     Path(id): Path<String>,
     Json(e): Json<Edit>,
 ) -> Result<Response> {
+    let (link, new) = (id.clone(), e.body.clone());
     let json = app
         .run(move |db| {
             let tx = db.transaction()?;
@@ -144,7 +147,7 @@ pub async fn edit(
             let seq = next_seq(&tx, user.id)?;
             let search = format!("{}\n{}", e.body, files.unwrap_or_default());
             tx.execute(
-                "UPDATE message SET body = ?, search = ?, edited_at = ?, seq = ? WHERE n = ?",
+                "UPDATE message SET body = ?, search = ?, preview = NULL, edited_at = ?, seq = ? WHERE n = ?",
                 params![e.body, search, now(), seq, n],
             )?;
             let json = one(&tx, &id)?;
@@ -153,6 +156,7 @@ pub async fn edit(
         })
         .await?;
     app.changed.send_replace(());
+    preview::start(&app, user.id, link, new);
     Ok(json_response(json))
 }
 
@@ -188,7 +192,7 @@ pub async fn delete(State(app): State<Arc<App>>, user: User, Path(id): Path<Stri
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let seq = next_seq(&tx, user.id)?;
         tx.execute(
-            "UPDATE message SET body = '', search = '', deleted_at = ?, seq = ? WHERE id = ?",
+            "UPDATE message SET body = '', search = '', preview = NULL, deleted_at = ?, seq = ? WHERE id = ?",
             params![now(), seq, id],
         )?;
         tx.commit()?;

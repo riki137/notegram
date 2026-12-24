@@ -30,7 +30,11 @@ data class Message(
     /** The account's change number, or 0 while the message only exists on this device. */
     val seq: Long = 0,
     val files: List<FileInfo> = emptyList(),
+    /** Only when the body is a single link. The server adds it a moment after the message is saved. */
+    val preview: Preview? = null,
 )
+
+@Serializable data class Preview(val url: String, val title: String, val description: String)
 
 /** A change waiting to reach the server. */
 @Serializable
@@ -78,7 +82,7 @@ fun overlay(messages: List<Message>, outbox: List<Op>): List<Message> {
     val stored = messages.mapNotNull { m ->
         val mine = ops[m.id] ?: return@mapNotNull m
         if (mine.any { it.kind == Kind.Delete }) return@mapNotNull null
-        mine.lastOrNull { it.kind == Kind.Edit }?.let { m.copy(body = it.body, edited_at = it.created_at) } ?: m
+        mine.lastOrNull { it.kind == Kind.Edit }?.let { m.copy(body = it.body, edited_at = it.created_at, preview = null) } ?: m
     }
     val waiting = outbox.filter { it.kind == Kind.Create && it.id !in known }.map { op ->
         Message(op.id, ops.getValue(op.id).last { it.kind != Kind.Delete }.body, op.created_at, files = op.files)
