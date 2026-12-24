@@ -54,7 +54,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macos, os: macos-15, args: --target universal-apple-darwin --bundles app,dmg, out: universal-apple-darwin/release }
+          - { name: macos, os: macos-15-intel, args: --target universal-apple-darwin --bundles app,dmg, out: universal-apple-darwin/release }
           - { name: windows, os: windows-2025, args: --bundles nsis, out: release }
           - { name: linux-amd64, os: ubuntu-22.04, args: "--bundles deb,rpm", out: release }
           - { name: linux-arm64, os: ubuntu-22.04-arm, args: "--bundles deb,rpm", out: release }
