@@ -5,10 +5,11 @@ use std::{
     fs::File,
     path::{Path, PathBuf},
     sync::Mutex,
-    time::Instant,
+    time::{Duration, Instant},
 };
-use tauri::{ipc::Response, AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{ipc::Response, webview::PageLoadEvent, AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_window_state::StateFlags;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -150,27 +151,44 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
 
 fn main() {
     let started = Started(Instant::now());
+    // The Windows installer runs this once. The slowest parts of the first launch, reading the webview from the disk
+    // and creating its profile, are then over before anyone opens the app.
+    let warm = std::env::args().any(|a| a == "--warm");
+    if warm {
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_secs(30));
+            std::process::exit(0); // never holds up the installer
+        });
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::all() - StateFlags::VISIBLE).build())
         .manage(Dropped::default())
         .manage(started)
         .invoke_handler(tauri::generate_handler![save_file, open_file, open_link, read_file, clipboard_image, ready])
-        .setup(|app| {
+        .setup(move |app| {
             if let Ok(dir) = app.path().app_cache_dir() {
                 let _ = std::fs::remove_dir_all(dir.join("opened"));
             }
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Notegram")
                 .inner_size(480.0, 760.0)
-                .min_inner_size(320.0, 400.0);
+                .min_inner_size(320.0, 400.0)
+                .visible(!warm)
+                .on_page_load(move |window, page| {
+                    if warm && page.event() == PageLoadEvent::Finished {
+                        window.app_handle().exit(0);
+                    }
+                });
             // Everywhere but Linux the page receives dropped files itself, exactly as in a browser.
             #[cfg(not(target_os = "linux"))]
             let window = window.disable_drag_drop_handler();
             window.build()?;
             #[cfg(feature = "tray")]
-            tray(app)?;
+            if !warm {
+                tray(app)?;
+            }
             Ok(())
         })
         .on_window_event(|window, event| match event {
