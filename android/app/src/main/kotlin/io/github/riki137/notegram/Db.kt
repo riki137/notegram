@@ -44,6 +44,23 @@ class Db(context: Context) : SQLiteOpenHelper(context, "notegram.db", null, 1) {
         arrayOf("$time", "$limit"),
     ).use { c -> buildList { while (c.moveToNext()) add(json.decodeFromString<Message>(c.getString(0))) } }.asReversed()
 
+    fun get(id: String): Message? = readableDatabase.rawQuery("SELECT json FROM message WHERE id = ?", arrayOf(id))
+        .use { c -> if (c.moveToFirst()) json.decodeFromString<Message>(c.getString(0)) else null }
+
+    // ponytail: reads all notes for every search. Keep an index if someone has enough of them to notice.
+    /** Newest first. */
+    fun search(query: String): List<Message> {
+        val matches = matcher(query)
+        return readableDatabase.rawQuery("SELECT json FROM message WHERE deleted = 0 ORDER BY created_at DESC", null).use { c ->
+            buildList {
+                while (size < 100 && c.moveToNext()) {
+                    val m = json.decodeFromString<Message>(c.getString(0))
+                    if (matches((m.files.map { it.name } + m.body).joinToString("\n"))) add(m)
+                }
+            }
+        }
+    }
+
     fun meta(key: String): Long? = readableDatabase.rawQuery("SELECT value FROM meta WHERE key = ?", arrayOf(key))
         .use { c -> if (c.moveToFirst()) c.getLong(0) else null }
 

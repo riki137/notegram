@@ -1,7 +1,6 @@
 import { expect, type Page } from "@playwright/test";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { networkInterfaces } from "node:os";
+import { renderSVG } from "uqr";
 import { test } from "./server";
 
 const note = (p: Page) => p.getByLabel("Note", { exact: true });
@@ -62,26 +61,6 @@ test("a note reaches another device at once @phone", async ({ server, browser })
   await expect(note(pc)).toHaveValue("");
 });
 
-test("a single link turns into a block with its title @phone", async ({ server, browser }) => {
-  const site = createServer((_, res) => res.setHeader("Content-Type", "text/html").end("<title>Marmalade</title><meta name=description content='Seville oranges &amp; sugar'>"));
-  await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
-  const url = `http://127.0.0.1:${(site.address() as AddressInfo).port}/a`;
-  const [pc, phone] = [await server.device(browser), await server.device(browser)];
-  await write(pc, url);
-  for (const p of [pc, phone]) {
-    await expect(p.getByRole("link")).toHaveText("MarmaladeSeville oranges & sugar127.0.0.1");
-    await expect(p.getByRole("link")).toHaveAttribute("href", url);
-  }
-  await pc.getByRole("link").click({ button: "right" });
-  await expect(pc.getByRole("menuitem")).toHaveText(["Copy link", "Edit", "Select", "Delete"]);
-  await pc.keyboard.press("Escape");
-  await write(pc, `read ${url}`);
-  await expect(bubbles(phone).last()).toContainText(`read ${url}`);
-  await pc.getByText("read", { exact: false }).last().click({ button: "right", position: { x: 20, y: 10 } });
-  await expect(pc.getByRole("menuitem", { name: "Copy text" })).toBeVisible();
-  site.close();
-});
-
 test("pasted and dropped files arrive as an album and file cards", async ({ server, browser }) => {
   const [pc, phone] = [await server.device(browser), await server.device(browser)];
   await deliver(pc, "paste", ["png"]);
@@ -108,7 +87,7 @@ test("pasted and dropped files arrive as an album and file cards", async ({ serv
 
   // The viewer shows the original, not the thumbnail.
   await phone.getByRole("button", { name: "Open p0.png" }).first().click();
-  const full = phone.getByRole("dialog").locator("img");
+  const full = phone.getByRole("dialog").locator('img[src^="blob:"]');
   await expect.poll(() => full.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1200);
   await phone.keyboard.press("ArrowRight");
   await phone.keyboard.press("Escape");
@@ -251,7 +230,19 @@ test("opens with the latest messages before anything is loaded", async ({ server
   await server.seed(350, (i) => `message ${i}. ${"words ".repeat(i % 40)}`);
   const page = await server.device(browser);
   await expect(page.getByText("message 349.")).toBeVisible();
-  await page.waitForTimeout(600);
+  // All of the history has to be on the device before the server is stopped.
+  const complete = () =>
+    page.evaluate(
+      () =>
+        new Promise((done) => {
+          indexedDB.open("notegram").onsuccess = (e) => {
+            const db = (e.target as IDBOpenDBRequest).result;
+            db.transaction("meta").objectStore("meta").get("complete").onsuccess = (r) => (db.close(), done((r.target as IDBRequest).result));
+          };
+        }),
+    );
+  await expect.poll(complete).toBe(true);
+  await page.waitForTimeout(300); // the snapshot for the next start is written a moment later
   if (browserName === "chromium") {
     await page.evaluate(() => navigator.serviceWorker.ready);
     await server.stop(); // nothing can come from the network now
@@ -270,7 +261,7 @@ test("opens with the latest messages before anything is loaded", async ({ server
   await expect(async () => {
     await list.evaluate((l) => l.scrollTo(0, -l.scrollHeight));
     await expect(page.getByText("message 0.")).toBeAttached({ timeout: 100 });
-  }).toPass();
+  }).toPass({ timeout: 10_000 });
 });
 
 test("a new note doesn't move what you are reading", async ({ server, browser }) => {
@@ -301,9 +292,12 @@ test("a code from Settings signs in another device once", async ({ server, brows
   const page = await server.device(browser);
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: /^Devices/ }).click();
+  // Half of the code never leaves the page, so the test has to decide what is random.
+  await page.evaluate(() => (crypto.getRandomValues = (a: any) => a.fill(7)));
   const [res] = await Promise.all([page.waitForResponse("**/api/pair"), page.getByRole("button", { name: "Show code" }).click()]);
-  await expect(page.locator(".qr svg")).toBeVisible();
-  const { code } = await res.json();
+  const code = `${(await res.json()).code}.${"07".repeat(32)}`;
+  const drawn = renderSVG(`${server.url}/pair#${code}`, { border: 2 }).match(/ d="([^"]+)"/)![1];
+  await expect(page.locator(".qr svg path").last()).toHaveAttribute("d", drawn);
   const phone = await (await browser.newContext()).newPage();
   await phone.goto(`${server.url}/pair#${code}`);
   await phone.getByRole("button", { name: "Sign in" }).click();

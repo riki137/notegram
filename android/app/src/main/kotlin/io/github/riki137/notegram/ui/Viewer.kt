@@ -34,7 +34,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.activity.compose.LocalActivity
 import androidx.media3.common.MediaItem
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -91,12 +93,14 @@ private fun Photo(f: FileInfo, tap: () -> Unit) {
     )
 }
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun Video(f: FileInfo, playing: Boolean, first: Boolean, controls: (Boolean) -> Unit) {
     val context = LocalContext.current
     val player = remember(f.id) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(Repo.api.openUrl(f)))
+        val source = DefaultMediaSourceFactory(OkHttpDataSource.Factory(Repo.api.http))
+        ExoPlayer.Builder(context).setMediaSourceFactory(source).build().apply {
+            setMediaItem(MediaItem.fromUri(Repo.api.file(f)))
             playWhenReady = first
             prepare()
         }

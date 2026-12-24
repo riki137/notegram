@@ -18,16 +18,30 @@ pub fn open(dir: &Path) -> Result<Connection> {
          PRAGMA busy_timeout = 5000;
          PRAGMA cache_size = -1024;
          PRAGMA mmap_size = 0;
+         PRAGMA secure_delete = ON;
          PRAGMA journal_size_limit = 4194304;",
     )?;
     let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version == 0 {
         db.execute_batch(&format!(
-            "BEGIN; {} PRAGMA user_version = 2; COMMIT;",
+            "BEGIN; {} PRAGMA user_version = 1; COMMIT;",
             include_str!("schema.sql")
         ))?;
-    } else if version == 1 {
-        db.execute_batch("BEGIN; ALTER TABLE message ADD COLUMN preview TEXT; PRAGMA user_version = 2; COMMIT;")?;
+    }
+    if version < 3 {
+        // Version 2 was never released. The server stored readable link previews in it.
+        let previews = if version == 2 { "ALTER TABLE message DROP COLUMN preview;" } else { "" };
+        db.execute_batch(&format!("BEGIN; {previews} {}", include_str!("v3.sql")))?;
+        // Unfinished uploads start again, encrypted.
+        let unfinished = db
+            .prepare("DELETE FROM file WHERE id NOT IN (SELECT file_id FROM message_file) RETURNING id")?
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for id in unfinished {
+            let _ = std::fs::remove_file(dir.join("files").join(&id));
+            let _ = std::fs::remove_file(dir.join("files").join(format!("{id}.thumb")));
+        }
+        db.execute_batch("PRAGMA user_version = 3; COMMIT;")?;
     }
     Ok(db)
 }

@@ -43,13 +43,23 @@ export function isBigEmoji(body: string) {
 
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const WORD = /[\p{L}\p{N}\p{M}]+/gu;
+const words = (s: string) => (s.match(WORD) ?? []).map(fold).filter(Boolean);
 
-/** Where the search matched, as [start, end]. The same rules as the server: beginnings of words, without diacritics. */
+/** Every word has to be the beginning of some word in the text, without accents: "zlt ko" finds "Žltý kôň". */
+export function matcher(query: string) {
+  const wanted = words(query);
+  return (text: string) => {
+    const all = words(text);
+    return wanted.length > 0 && wanted.every((q) => all.some((w) => w.startsWith(q)));
+  };
+}
+
+/** Where the search matched, as [start, end]. The same rules as `matcher`. */
 export function matches(text: string, query: string): [number, number][] {
-  const terms = (query.match(WORD) ?? []).map(fold).sort((a, b) => b.length - a.length);
+  const terms = words(query).sort((a, b) => b.length - a.length);
   const found: [number, number][] = [];
   for (const { 0: word, index } of text.matchAll(WORD)) {
-    const term = terms.find((t) => t && fold(word).startsWith(t));
+    const term = terms.find((t) => fold(word).startsWith(t));
     if (!term) continue;
     let end = word.length;
     while (fold(word.slice(0, end)).length > term.length) end--;

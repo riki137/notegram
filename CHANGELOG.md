@@ -3,12 +3,18 @@
 ## [Unreleased]
 
 ### Added
-- a note with nothing but a link shows the title and description of the page, search finds them too
+- end-to-end encryption of notes, file names and files in all apps, only with algorithms that are safe against quantum computers
+- notes from 0.1 are encrypted after the first sign-in, every device asks for the password once after this update
 - search keeps the notes on the screen: it jumps to the newest match, highlights it, and steps to older and newer ones
 - jump to a date from the search
+- `notegram erase <name>` - deletes an account's notes, so it can start again when the password is lost
 
 ### Changed
+- update the server before the apps, 0.1 apps don't work with the new server and the other way around
+- after `notegram passwd`, the first sign-in has to be on a device that already has the notes
+- search works offline, and finds words without accents
 - found notes are in a short list over the chat, one line each
+- Android: files are saved to Downloads by the app itself, without the system's progress notification
 - Settings have separate pages for devices, people and the password
 - the code for signing in another device disappears once it's used, and says which device signed in
 - signing out another device asks first

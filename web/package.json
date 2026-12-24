@@ -11,12 +11,15 @@
     "test": "playwright test"
   },
   "devDependencies": {
+    "@noble/ciphers": "^2.5.0",
+    "@noble/hashes": "^2.5.1",
     "@playwright/test": "^1.66.1",
     "@sveltejs/ts-content-mapper": "^0.2.2",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@types/node": "^26.6.12",
     "emoji-picker-element": "^1.30.2",
     "emoji-picker-element-data": "^1.9.0",
+    "hash-wasm": "^4.13.0",
     "svelte": "^5.63.0",
     "svelte-check": "^4.8.2",
     "thumbhash": "^0.1.1",

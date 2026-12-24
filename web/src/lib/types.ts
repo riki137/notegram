@@ -8,11 +8,23 @@ export interface FileInfo {
   duration: number | null;
   thumbhash: string | null;
   has_thumb: boolean;
+  /** Decrypts the file and its thumbnail. */
+  key: string;
+}
+
+/** A message as the server has it. */
+export interface WireMessage {
+  id: string;
+  /** The encrypted `body` and `files`. Null when deleted. */
+  data: string | null;
+  created_at: number;
+  edited_at: number | null;
+  deleted: boolean;
+  seq: number;
 }
 
 export interface Message {
   id: string;
-  thread_id?: number;
   body: string;
   created_at: number;
   edited_at: number | null;

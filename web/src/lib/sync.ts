@@ -1,8 +1,9 @@
+import { notes, setKey } from "./account";
 import { api, ApiError, headers, server, toError, uuid } from "./api";
 import * as db from "./db";
 import type { Prepared } from "./media";
 import { store } from "./store.svelte";
-import type { FileInfo, Me, Message, Op } from "./types";
+import type { FileInfo, Me, Message, Op, WireMessage } from "./types";
 import { sendFile } from "./upload";
 
 /** The server sends a heartbeat every 15 s. Longer silence means the connection is dead. */
@@ -37,6 +38,9 @@ const backoff = (attempt: number) => Math.min(30_000, 500 * 2 ** attempt) * (0.7
 export async function start(me: Me) {
   store.me = me;
   running = true;
+  // Without this, a browser that needs space may delete the key and the notes, and ask for the password again.
+  // Firefox would show a question, and it hardly ever deletes anything.
+  if (!/Firefox/.test(navigator.userAgent)) void navigator.storage?.persist?.().catch(() => {});
   cursor = (await db.getMeta<number>("cursor")) ?? 0;
   pump("text");
   pump("upload");
@@ -89,7 +93,16 @@ async function follow() {
   }
 }
 
-function receive(batch: { messages: Message[]; cursor: number; reset: boolean }) {
+function open({ data, ...m }: WireMessage): Message {
+  if (!data) return { ...m, body: "", files: [] };
+  try {
+    return { ...m, ...notes!.open(m.id, data) };
+  } catch {
+    return { ...m, body: "This note can't be decrypted.", files: [] };
+  }
+}
+
+function receive(batch: { messages: WireMessage[]; cursor: number; reset: boolean }) {
   if (batch.reset) {
     // The server's database is older than ours (restored from a backup). Unsent changes are kept.
     cursor = 0;
@@ -98,17 +111,19 @@ function receive(batch: { messages: Message[]; cursor: number; reset: boolean })
     return;
   }
   cursor = batch.cursor;
-  store.merge(batch.messages);
+  const messages = batch.messages.map(open);
+  store.merge(messages);
   // Messages and cursor are stored together: the cursor never points past something we don't have.
-  if (batch.messages.length) void db.saveMessages(batch.messages, { cursor });
+  if (messages.length) void db.saveMessages(messages, { cursor });
 }
 
 /** A new device shows the latest messages at once. Everything older follows in backfill(). */
 async function firstLoad() {
-  const page = await api<{ messages: Message[]; cursor: number; more: boolean }>("GET", "/api/messages");
-  store.merge(page.messages);
+  const page = await api<{ messages: WireMessage[]; cursor: number; more: boolean }>("GET", "/api/messages");
+  const messages = page.messages.map(open);
+  store.merge(messages);
   store.atStart = store.complete = !page.more;
-  await db.saveMessages(page.messages, {
+  await db.saveMessages(messages, {
     cursor: page.cursor,
     complete: !page.more,
     oldest: page.messages.at(-1)?.created_at,
@@ -123,9 +138,9 @@ async function backfill() {
   try {
     let before = await db.getMeta<number>("oldest");
     while (running && before && !store.complete) {
-      const page: { messages: Message[]; more: boolean } = await api("GET", `/api/messages?before=${before}`);
+      const page: { messages: WireMessage[]; more: boolean } = await api("GET", `/api/messages?before=${before}`);
       before = page.messages.at(-1)?.created_at ?? before;
-      await db.saveMessages(page.messages, { oldest: before, complete: !page.more });
+      await db.saveMessages(page.messages.map(open), { oldest: before, complete: !page.more });
       store.atStart = false; // more to scroll to
       store.complete = !page.more;
     }
@@ -171,6 +186,7 @@ export async function stop() {
   for (const a of aborts.values()) a.abort();
   wake();
   store.me = null;
+  setKey("");
   store.outbox = [];
   store.reset();
   await db.clear();
@@ -278,7 +294,14 @@ async function deliver(op: Op, signal: AbortSignal) {
     store.messages = store.messages.filter((m) => m.id !== op.id);
     return;
   }
-  for (const f of op.files) {
+  let files = op.files;
+  if (op.kind === "edit") {
+    // The files are encrypted together with the text, so they have to be sent again.
+    const m = store.messages.find((m) => m.id === op.id) ?? (await db.getMessage(op.id));
+    if (!m) throw new ApiError(404, "This note no longer exists.");
+    if (m.files.some((f) => !f.key)) throw new Error("The server is still encrypting this note from version 0.1");
+    files = m.files;
+  } else for (const f of files) {
     const upload = await localFile(f.id);
     if (!upload) throw new ApiError(410, "The app was closed before this file was sent. Please add it again.");
     await sendFile(f, upload, signal, (part) => (store.progress[f.id] = part));
@@ -287,10 +310,12 @@ async function deliver(op: Op, signal: AbortSignal) {
   const earlier = () => op.lane === "upload" && store.outbox.some((o) => o.lane === "text" && o.n < op.n && !o.error);
   for (let i = 0; i < 100 && earlier() && !signal.aborted; i++) await new Promise((r) => setTimeout(r, 100));
   signal.throwIfAborted();
-  const saved =
+  const data = notes!.seal(op.id, { body: op.body, files });
+  const saved = open(
     op.kind === "edit"
-      ? await api<Message>("PATCH", path, { body: op.body })
-      : await api<Message>("PUT", path, { body: op.body, files: op.files.map((f) => f.id) });
+      ? await api<WireMessage>("PATCH", path, { data })
+      : await api<WireMessage>("PUT", path, { data, files: files.map((f) => f.id) }),
+  );
   // Merged before the operation leaves the outbox, so the bubble never disappears for a frame.
   store.merge([saved]);
   await db.saveMessages([saved]);

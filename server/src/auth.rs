@@ -1,11 +1,9 @@
 use crate::{
     db::{create_user, now},
+    seal::{auth_from_password, key_from_hex, server_id},
     App, Error, Result,
 };
-use argon2::{
-    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
-    Algorithm, Argon2, Params, Version,
-};
+use argon2::PasswordHash;
 use axum::{
     extract::{FromRequestParts, Path, State},
     http::{header, request::Parts, HeaderMap, StatusCode},
@@ -29,7 +27,7 @@ const LOCKOUT: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 pub struct Limits {
-    pairs: Mutex<HashMap<String, (i64, Instant)>>,
+    pairs: Mutex<HashMap<String, (i64, Instant, String)>>,
     fails: Mutex<HashMap<String, (u32, Instant)>>,
 }
 
@@ -47,30 +45,25 @@ fn token_hash(token: &str) -> String {
     hex(&Sha256::digest(token.as_bytes()))
 }
 
-/// OWASP's low-memory Argon2id setting (7 MiB), to respect the server's memory budget.
-fn argon() -> Argon2<'static> {
-    Argon2::new(
-        Algorithm::Argon2id,
-        Version::V0x13,
-        Params::new(7168, 5, 1, None).expect("valid params"),
-    )
+/// Devices stretch the password with Argon2id and send a key derived from it, so a fast hash is enough here.
+fn auth_hash(auth: &str) -> Result<String> {
+    key_from_hex(auth).ok_or_else(|| Error::bad("Invalid sign-in"))?;
+    Ok(token_hash(auth))
 }
 
-pub fn hash_password(password: &str) -> Result<String> {
+/// For passwords typed on the server.
+pub fn hash_password(db: &rusqlite::Connection, name: &str, password: &str) -> Result<String> {
     if password.chars().count() < 8 {
         return Err(Error::bad("The password needs at least 8 characters"));
     }
-    let mut salt = [0u8; 16];
-    getrandom::fill(&mut salt).expect("system randomness");
-    let salt = SaltString::encode_b64(&salt).map_err(|e| Error::internal(e.to_string()))?;
-    Ok(argon()
-        .hash_password(password.as_bytes(), &salt)
-        .map_err(|e| Error::internal(e.to_string()))?
-        .to_string())
+    auth_hash(&auth_from_password(&server_id(db)?, name, password)?)
 }
 
-fn verify(password: &str, hash: &str) -> bool {
-    PasswordHash::new(hash).is_ok_and(|h| argon().verify_password(password.as_bytes(), &h).is_ok())
+/// Salt and hash of a password from version 0.1.
+fn legacy(stored: &str) -> Option<(String, String)> {
+    let h = PasswordHash::new(stored).ok()?;
+    let mut salt = [0u8; 64];
+    Some((hex(h.salt?.decode_b64(&mut salt).ok()?), hex(h.hash?.as_bytes())))
 }
 
 fn check_name(name: &str) -> Result<String> {
@@ -79,14 +72,6 @@ fn check_name(name: &str) -> Result<String> {
         return Err(Error::bad("The name needs 1 to 64 characters"));
     }
     Ok(name.to_string())
-}
-
-impl App {
-    /// Password hashing runs one at a time: each run takes 7 MiB.
-    async fn hashing<T: Send + 'static>(&self, f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
-        let _permit = self.hashing.acquire().await.map_err(|e| Error::internal(e.to_string()))?;
-        tokio::task::spawn_blocking(f).await.map_err(|e| Error::internal(e.to_string()))
-    }
 }
 
 /// The signed-in account, from the web cookie or a native app's bearer token.
@@ -153,7 +138,11 @@ impl FromRequestParts<Arc<App>> for MediaUser {
 #[derive(Deserialize)]
 pub struct Credentials {
     name: String,
-    password: String,
+    /// Derived from the password, which never leaves the device. Missing in apps from before that.
+    #[serde(default)]
+    auth: String,
+    /// The password hashed the way 0.1 stored it, for the first sign-in after an update.
+    legacy: Option<String>,
     #[serde(flatten)]
     device: Device,
 }
@@ -167,31 +156,45 @@ pub struct Device {
     native: bool,
 }
 
+impl Credentials {
+    fn check_version(&self) -> Result<()> {
+        if !self.auth.is_empty() {
+            return Ok(());
+        }
+        Err(Error::bad(if self.device.native {
+            "This server needs a newer app. Download it at github.com/riki137/notegram/releases"
+        } else {
+            "Notegram was updated. Close all its tabs and windows, then open it again."
+        }))
+    }
+}
+
 fn cookie(headers: &HeaderMap, value: &str, age: u32) -> String {
     let https = headers.get("x-forwarded-proto").is_some_and(|v| v.as_bytes().starts_with(b"https"));
     let secure = if https { "; Secure" } else { "" };
     format!("notegram={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}")
 }
 
-async fn start_session(app: &Arc<App>, headers: &HeaderMap, user: i64, device: Device) -> Result<Response> {
+/// `key` is the account's key, encrypted. Null until a device creates it.
+async fn start_session(app: &Arc<App>, headers: &HeaderMap, user: i64, device: Device, key: Option<String>) -> Result<Response> {
     let (token, media_key) = (random_hex::<32>(), random_hex::<16>());
-    let (hash, key) = (token_hash(&token), media_key.clone());
+    let (hash, media) = (token_hash(&token), media_key.clone());
     let name: String = device.device.chars().take(64).collect();
     let me = app
         .run(move |db| {
             db.execute(
                 "INSERT INTO session (token_hash, media_key, user_id, device_name, created_at, last_seen)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
-                params![hash, key, user, name, now()],
+                params![hash, media, user, name, now()],
             )?;
             me_json(db, user)
         })
         .await?;
     if device.native {
-        return Ok(Json(json!({ "user": me, "token": token, "media_key": media_key })).into_response());
+        return Ok(Json(json!({ "user": me, "key": key, "token": token, "media_key": media_key })).into_response());
     }
     let cookie = cookie(headers, &token, COOKIE_AGE);
-    Ok(([(header::SET_COOKIE, cookie)], Json(json!({ "user": me }))).into_response())
+    Ok(([(header::SET_COOKIE, cookie)], Json(json!({ "user": me, "key": key }))).into_response())
 }
 
 fn me_json(db: &rusqlite::Connection, user: i64) -> Result<Value> {
@@ -205,17 +208,17 @@ fn me_json(db: &rusqlite::Connection, user: i64) -> Result<Value> {
 }
 
 pub async fn status(State(app): State<Arc<App>>) -> Result<Json<Value>> {
-    let setup = app
-        .run(|db| Ok(db.query_row("SELECT NOT EXISTS(SELECT 1 FROM user)", [], |r| r.get::<_, bool>(0))?))
+    let (setup, id) = app
+        .run(|db| Ok((db.query_row("SELECT NOT EXISTS(SELECT 1 FROM user)", [], |r| r.get::<_, bool>(0))?, server_id(db)?)))
         .await?;
-    Ok(Json(json!({ "app": "notegram", "version": env!("CARGO_PKG_VERSION"), "needs_setup": setup })))
+    Ok(Json(json!({ "app": "notegram", "id": id, "version": env!("CARGO_PKG_VERSION"), "needs_setup": setup })))
 }
 
 pub async fn setup(State(app): State<Arc<App>>, headers: HeaderMap, Json(c): Json<Credentials>) -> Result<Response> {
-    let name = check_name(&c.name)?;
-    let hash = app.hashing(move || hash_password(&c.password)).await??;
+    c.check_version()?;
+    let (name, hash) = (check_name(&c.name)?, auth_hash(&c.auth)?);
     let user = app.run(move |db| first_user(db, &name, &hash)).await?;
-    start_session(&app, &headers, user, c.device).await
+    start_session(&app, &headers, user, c.device, None).await
 }
 
 pub fn first_user(db: &mut rusqlite::Connection, name: &str, hash: &str) -> Result<i64> {
@@ -229,6 +232,8 @@ pub fn first_user(db: &mut rusqlite::Connection, name: &str, hash: &str) -> Resu
 }
 
 pub async fn login(State(app): State<Arc<App>>, headers: HeaderMap, Json(c): Json<Credentials>) -> Result<Response> {
+    c.check_version()?;
+    let hash = auth_hash(&c.auth)?;
     // ponytail: counted per name, because the client address is unreliable behind a proxy. Someone
     // could keep a name locked for new logins; devices already signed in are not affected.
     let key = c.name.trim().to_lowercase();
@@ -243,26 +248,59 @@ pub async fn login(State(app): State<Arc<App>>, headers: HeaderMap, Json(c): Jso
         *f = (f.0 + 1, Instant::now());
     }
     let name = c.name.trim().to_string();
-    let found: Option<(i64, String)> = app
+    let found: Option<(i64, String, Option<String>)> = app
         .run(move |db| {
             Ok(db
-                .query_row("SELECT id, password_hash FROM user WHERE name = ?", [name], |r| Ok((r.get(0)?, r.get(1)?)))
+                .query_row("SELECT id, password_hash, key FROM user WHERE name = ?", [name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
                 .optional()?)
         })
         .await?;
-    let user = app
-        .hashing(move || match found {
-            Some((id, hash)) => verify(&c.password, &hash).then_some(id),
-            // Take the same time as for a real account, so names can't be guessed.
-            None => {
-                let _ = hash_password(&format!("{}--------", c.password));
-                None
-            }
-        })
-        .await?
-        .ok_or_else(|| Error(StatusCode::UNAUTHORIZED, "Wrong name or password".into()))?;
+    let wrong = || Error(StatusCode::UNAUTHORIZED, "Wrong name or password".into());
+    let (user, stored, wrapped) = found.ok_or_else(wrong)?;
+    if let Some((salt, old)) = legacy(&stored) {
+        match c.legacy {
+            None => return Ok(Json(json!({ "legacy": salt })).into_response()),
+            Some(l) if l == old => app.run(move |db| Ok(db.execute("UPDATE user SET password_hash = ? WHERE id = ?", params![hash, user])?)).await?,
+            Some(_) => return Err(wrong()),
+        };
+    } else if stored != hash {
+        return Err(wrong());
+    }
     app.limits.fails.lock().unwrap().remove(&key);
-    start_session(&app, &headers, user, c.device).await
+    start_session(&app, &headers, user, c.device, wrapped).await
+}
+
+#[derive(Deserialize)]
+pub struct NewKey {
+    key: String,
+    /// The one it was made from. Two devices signing in for the first time can't overwrite each other's key.
+    replaces: Option<String>,
+    /// For notes from version 0.1, see [`App::seal_old_notes`].
+    old_notes_key: Option<String>,
+}
+
+fn check_key(key: &str) -> Result<()> {
+    (!key.is_empty() && key.len() <= 200).then_some(()).ok_or_else(|| Error::bad("Invalid key"))
+}
+
+pub async fn put_key(State(app): State<Arc<App>>, user: User, Json(k): Json<NewKey>) -> Result<StatusCode> {
+    check_key(&k.key)?;
+    if k.old_notes_key.as_ref().is_some_and(|k| key_from_hex(k).is_none()) {
+        return Err(Error::bad("Invalid key"));
+    }
+    let changed = app
+        .run(move |db| {
+            Ok(db.execute(
+                "UPDATE user SET key = ?1, old_key = iif(key IS NULL, ?2, old_key) WHERE id = ?3 AND key IS ?4",
+                params![k.key, k.old_notes_key, user.id, k.replaces],
+            )?)
+        })
+        .await?;
+    if changed == 0 {
+        return Err(Error::conflict("Another device was signing in at the same time. Please try again."));
+    }
+    tokio::spawn(async move { app.seal_old_notes().await });
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn me(State(app): State<Arc<App>>, user: User, headers: HeaderMap) -> Result<Response> {
@@ -310,36 +348,43 @@ pub async fn revoke(State(app): State<Arc<App>>, user: User, Path(id): Path<i64>
 pub struct NewPassword {
     old: String,
     new: String,
+    /// The account's key, encrypted with the new password.
+    key: String,
 }
 
 pub async fn password(State(app): State<Arc<App>>, user: User, Json(p): Json<NewPassword>) -> Result<StatusCode> {
-    let hash: String = app
-        .run(move |db| Ok(db.query_row("SELECT password_hash FROM user WHERE id = ?", [user.id], |r| r.get(0))?))
-        .await?;
-    let new = app
-        .hashing(move || {
-            if !verify(&p.old, &hash) {
-                return Err(Error::bad("The current password is wrong"));
-            }
-            hash_password(&p.new)
-        })
-        .await??;
+    check_key(&p.key)?;
+    let (old, new) = (auth_hash(&p.old)?, auth_hash(&p.new)?);
     app.run(move |db| {
-        db.execute("UPDATE user SET password_hash = ? WHERE id = ?", params![new, user.id])?;
-        db.execute("DELETE FROM session WHERE user_id = ? AND id <> ?", [user.id, user.session])?;
-        Ok(())
+        let tx = db.transaction()?;
+        let changed = tx.execute(
+            "UPDATE user SET password_hash = ?, key = ? WHERE id = ? AND password_hash = ?",
+            params![new, p.key, user.id, old],
+        )?;
+        if changed == 0 {
+            return Err(Error::bad("The current password is wrong"));
+        }
+        tx.execute("DELETE FROM session WHERE user_id = ? AND id <> ?", [user.id, user.session])?;
+        Ok(tx.commit()?)
     })
     .await?;
     app.changed.send_replace(());
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn pair(State(app): State<Arc<App>>, user: User) -> Json<Value> {
+#[derive(Deserialize)]
+pub struct NewPair {
+    /// The account's key, encrypted with a secret that is only in the QR code.
+    key: String,
+}
+
+pub async fn pair(State(app): State<Arc<App>>, user: User, Json(p): Json<NewPair>) -> Result<Json<Value>> {
+    check_key(&p.key)?;
     let code = random_hex::<16>();
     let mut pairs = app.limits.pairs.lock().unwrap();
-    pairs.retain(|_, (id, at)| *id != user.id && at.elapsed() < PAIR_TTL);
-    pairs.insert(code.clone(), (user.id, Instant::now()));
-    Json(json!({ "code": code, "expires_in": PAIR_TTL.as_secs() }))
+    pairs.retain(|_, (id, at, _)| *id != user.id && at.elapsed() < PAIR_TTL);
+    pairs.insert(code.clone(), (user.id, Instant::now(), p.key));
+    Ok(Json(json!({ "code": code, "expires_in": PAIR_TTL.as_secs() })))
 }
 
 #[derive(Deserialize)]
@@ -352,7 +397,7 @@ pub struct Claim {
 pub async fn claim(State(app): State<Arc<App>>, headers: HeaderMap, Json(c): Json<Claim>) -> Result<Response> {
     let found = app.limits.pairs.lock().unwrap().remove(&c.code);
     match found {
-        Some((user, at)) if at.elapsed() < PAIR_TTL => start_session(&app, &headers, user, c.device).await,
+        Some((user, at, key)) if at.elapsed() < PAIR_TTL => start_session(&app, &headers, user, c.device, Some(key)).await,
         _ => Err(Error(StatusCode::GONE, "This code has expired. Create a new one in Settings.".into())),
     }
 }
@@ -376,13 +421,12 @@ pub async fn users(State(app): State<Arc<App>>, user: User) -> Result<Json<Vec<V
 #[derive(Deserialize)]
 pub struct NewUser {
     name: String,
-    password: String,
+    auth: String,
 }
 
 pub async fn add_user(State(app): State<Arc<App>>, user: User, Json(n): Json<NewUser>) -> Result<StatusCode> {
     admin(user)?;
-    let name = check_name(&n.name)?;
-    let hash = app.hashing(move || hash_password(&n.password)).await??;
+    let (name, hash) = (check_name(&n.name)?, auth_hash(&n.auth)?);
     app.run(move |db| {
         let tx = db.transaction()?;
         create_user(&tx, &name, &hash, false)?;

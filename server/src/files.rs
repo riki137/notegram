@@ -41,11 +41,11 @@ pub fn unlink(app: &App, id: &str) {
 }
 
 impl App {
-    fn file(&self, id: &str) -> PathBuf {
+    pub fn file(&self, id: &str) -> PathBuf {
         self.dir.join("files").join(id)
     }
 
-    fn thumb(&self, id: &str) -> PathBuf {
+    pub fn thumb(&self, id: &str) -> PathBuf {
         self.dir.join("files").join(format!("{id}.thumb"))
     }
 
@@ -83,29 +83,20 @@ impl App {
 #[derive(Deserialize)]
 pub struct NewFile {
     id: String,
-    name: String,
-    mime: String,
     size: i64,
-    width: Option<i64>,
-    height: Option<i64>,
-    duration: Option<f64>,
-    thumbhash: Option<String>,
 }
 
 /// Announces a file and says how much of it is already here. Safe to repeat: that is how an upload resumes.
 pub async fn create(State(app): State<Arc<App>>, user: User, Json(f): Json<NewFile>) -> Result<Json<Value>> {
     check_id(&f.id)?;
-    let name: String = f.name.chars().filter(|c| !c.is_control() && !matches!(c, '/' | '\\')).take(200).collect();
-    if name.is_empty() || f.size < 0 || f.mime.len() > 100 || f.thumbhash.as_ref().is_some_and(|t| t.len() > 100) {
+    if f.size < 0 {
         return Err(Error::bad("Invalid file"));
     }
-    let mime = if HeaderValue::from_str(&f.mime).is_ok() && f.mime.contains('/') { f.mime } else { "application/octet-stream".into() };
     let a = app.clone();
     app.run(move |db| {
         db.execute(
-            "INSERT INTO file (id, user_id, name, mime, size, width, height, duration, thumbhash)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-            params![f.id, user.id, name, mime, f.size, f.width, f.height, f.duration, f.thumbhash],
+            "INSERT INTO file (id, user_id, name, mime, size) VALUES (?, ?, '', '', ?) ON CONFLICT DO NOTHING",
+            params![f.id, user.id, f.size],
         )?;
         owned(db, &f.id, user.id)?;
         if f.size == 0 {
@@ -184,43 +175,20 @@ pub async fn put_thumb(
     .await
 }
 
-pub async fn get_thumb(
-    State(app): State<Arc<App>>,
-    MediaUser(user): MediaUser,
-    Path(id): Path<String>,
-    req: Request,
-) -> Result<Response> {
-    check_id(&id)?;
-    let i = id.clone();
-    app.run(move |db| owned(db, &i, user)).await?;
-    // Thumbnails are WebP or JPEG depending on the sender; browsers and Android detect which.
-    serve(app.thumb(&id), "image/webp", None, req).await
+pub async fn get_thumb(State(app): State<Arc<App>>, user: MediaUser, Path(id): Path<String>, req: Request) -> Result<Response> {
+    let path = app.thumb(&id);
+    serve(app, user, id, path, req).await
 }
 
-pub async fn get_file(
-    State(app): State<Arc<App>>,
-    MediaUser(user): MediaUser,
-    Path((id, _name)): Path<(String, String)>,
-    req: Request,
-) -> Result<Response> {
-    check_id(&id)?;
-    let i = id.clone();
-    let (name, mime): (String, String) = app
-        .run(move |db| {
-            db.query_row("SELECT name, mime FROM file WHERE id = ? AND user_id = ?", params![i, user], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })
-            .optional()?
-            .ok_or_else(Error::not_found)
-        })
-        .await?;
-    let download = req.uri().query().is_some_and(|q| q.split('&').any(|p| p == "dl=1"));
-    let kind = if download { "attachment" } else { "inline" };
-    let disposition = format!("{kind}; filename*=UTF-8''{}", percent_encode(&name));
-    serve(app.file(&id), &mime, Some(disposition), req).await
+pub async fn get_file(State(app): State<Arc<App>>, user: MediaUser, Path(id): Path<String>, req: Request) -> Result<Response> {
+    let path = app.file(&id);
+    serve(app, user, id, path, req).await
 }
 
-async fn serve(path: PathBuf, mime: &str, disposition: Option<String>, req: Request) -> Result<Response> {
+/// Always encrypted, only the devices know what is inside.
+async fn serve(app: Arc<App>, MediaUser(user): MediaUser, id: String, path: PathBuf, req: Request) -> Result<Response> {
+    check_id(&id)?;
+    app.run(move |db| owned(db, &id, user)).await?;
     let mut res = ServeFile::new(path)
         .oneshot(req)
         .await
@@ -230,25 +198,8 @@ async fn serve(path: PathBuf, mime: &str, disposition: Option<String>, req: Requ
         return Err(Error::not_found());
     }
     let h = res.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_str(mime).map_err(|e| Error::internal(e.to_string()))?);
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
     h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=31536000, immutable"));
-    // Uploaded HTML and SVG may run scripts, but in an isolated origin that can't reach the account.
-    // PDFs are exempt because browsers refuse to open their viewer in a sandbox.
-    if mime != "application/pdf" {
-        h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("sandbox allow-scripts allow-popups"));
-    }
-    if let Some(d) = disposition {
-        h.insert(header::CONTENT_DISPOSITION, d.parse().map_err(|_| Error::bad("Invalid file name"))?);
-    }
     Ok(res)
-}
-
-fn percent_encode(s: &str) -> String {
-    s.bytes()
-        .map(|b| match b {
-            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'-' | b'_' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
 }

@@ -117,7 +117,6 @@ fun Main(ui: Ui) {
     val query = remember { TextFieldState() }
     var searching by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<Message>?>(null) }
-    var searchFailed by remember { mutableStateOf(false) }
     /** The match being shown, 0 is the newest. */
     var at by remember { mutableIntStateOf(0) }
     /** The list of matches is open. */
@@ -172,7 +171,7 @@ fun Main(ui: Ui) {
             // loading
         }
         val i = position()
-        if (i < 0) return say(context, "This note is still on its way to this phone")
+        if (i < 0) return
         withTimeoutOrNull(1000) { snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > i } }
         withFrameNanos { } // the padding for the list of matches is there now
         list.scrollToItem(i, -list.layoutInfo.viewportSize.height / if (listing) 6 else 3)
@@ -233,18 +232,10 @@ fun Main(ui: Ui) {
             }
             delay(150)
             if (q != query.text.trim().toString()) return@collect
-            try {
-                val newest = Repo.search(q)
-                results = newest
-                searchFailed = false
-                listing = true
-                go(0, newest)
-            } catch (e: Exception) {
-                explain(e)
-                results = emptyList()
-                searchFailed = true
-                listing = true
-            }
+            val newest = Repo.search(q)
+            results = newest
+            listing = true
+            go(0, newest)
         }
     }
 
@@ -277,7 +268,7 @@ fun Main(ui: Ui) {
                 SearchField(query, Modifier.weight(1f), { listing = true }) { pick(maxOf(0, index)) }
                 if (found.isNotEmpty()) {
                     IconButton({ go(index + 1) }, enabled = index < found.lastIndex) { Icon(Icons.older.value, "Older match") }
-                    // ponytail: the server returns the newest 100 matches. Load more with `before` if anyone steps through that many.
+                    // ponytail: only the newest 100 matches. Raise it in Db.search if anyone steps through that many.
                     Text("${index + 1} of ${found.size}${if (results?.size == 100) "+" else ""}", color = c.quiet, fontSize = 14.sp, maxLines = 1)
                     IconButton({ go(index - 1) }, enabled = index > 0) { Icon(Icons.newer.value, "Newer match") }
                 } else {
@@ -305,7 +296,7 @@ fun Main(ui: Ui) {
                     containerColor = c.bar, contentColor = c.ink,
                 ) { Icon(Icons.down.value, "Go to the newest message") }
             }
-            if (covered) Matches(found, index, query.text.toString(), searchFailed, ::pick)
+            if (covered) Matches(found, index, query.text.toString(), ::pick)
         }
         Composer(ui) { scope.launch { list.scrollToItem(0) } }
     }
@@ -396,7 +387,7 @@ private fun Connecting() {
 
 /** The matches over the top of the chat, one line each. */
 @Composable
-private fun Matches(found: List<Message>, index: Int, query: String, failed: Boolean, pick: (Int) -> Unit) {
+private fun Matches(found: List<Message>, index: Int, query: String, pick: (Int) -> Unit) {
     val c = LocalPalette.current
     val context = LocalContext.current
     val rows = rememberLazyListState()
@@ -408,7 +399,7 @@ private fun Matches(found: List<Message>, index: Int, query: String, failed: Boo
         val shape = RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp)
         Box(Modifier.widthIn(max = 760.dp).fillMaxWidth().shadow(6.dp, shape).background(c.bar, shape)) {
             if (found.isEmpty()) {
-                Text(if (failed) "Search needs a connection to the server." else "Nothing found", Modifier.padding(16.dp, 14.dp), c.quiet)
+                Text("Nothing found", Modifier.padding(16.dp, 14.dp), c.quiet)
             }
             LazyColumn(Modifier.heightIn(max = this@BoxWithConstraints.maxHeight * .45f), rows) {
                 itemsIndexed(found, { _, m -> m.id }) { i, m ->

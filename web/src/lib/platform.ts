@@ -1,5 +1,8 @@
 import { ui } from "./ui.svelte";
-import { fileUrl, isDesktop } from "./api";
+import { fileUrl, isDesktop, server } from "./api";
+import { setMeta } from "./db";
+import { loadFile } from "./media";
+import { store } from "./store.svelte";
 import type { FileInfo } from "./types";
 
 /** The few things a browser tab and the desktop app do differently. */
@@ -10,21 +13,87 @@ export const isTouch = matchMedia("(pointer: coarse)").matches;
 /** Types a viewer can open. Everything else is only saved, so a click never starts a program. */
 export const canOpen = (f: FileInfo) => /^(text|image|video|audio)\/|^application\/pdf$/.test(f.mime);
 
-const desktop = (command: "save_file" | "open_file", f: FileInfo) =>
-  invoke(command, { url: fileUrl(f, command === "save_file"), name: f.name }).catch(() => ui.say(`${f.name} couldn't be downloaded`));
+/** What the desktop app needs to download and decrypt a file by itself. */
+const source = (f: FileInfo) => ({ url: `${fileUrl(f.id)}?k=${server.media_key}`, key: f.key, size: f.size, mime: f.mime, name: f.name });
+
+const failed = (f: FileInfo) => ui.say(`${f.name} couldn't be downloaded`);
+
+/**
+ * An address that decrypts while it downloads, so a video starts at once and can be skipped through. Null where nothing
+ * can do that: on plain http:// there is no service worker, and WebKitGTK plays only from the network or from memory.
+ */
+function streamUrl(f: FileInfo): string | null {
+  if (isDesktop) return /Linux/.test(navigator.userAgent) ? null : (window as any).__TAURI__.core.convertFileSrc(JSON.stringify(source(f)), "stream");
+  if (!navigator.serviceWorker?.controller) return null;
+  // The service worker finds the key here. In the address it would end up in the browser's history.
+  void setMeta(`file:${f.id}`, { key: f.key, size: f.size, mime: f.mime, name: f.name });
+  return fileUrl(f.id);
+}
+
+/** Bigger ones are not downloaded a second time just to find out that the browser can't play them. */
+const RETRY_LIMIT = 200 * 1024 * 1024;
+
+/** For <video> and <audio>. */
+export const play = (f: FileInfo) => (el: HTMLMediaElement) => {
+  let url = "";
+  let gone = false;
+  const whole = () => loadFile(f).then((b) => void (gone || (el.src = url = URL.createObjectURL(b))), () => {});
+  const stream = streamUrl(f);
+  if (stream) {
+    el.addEventListener("error", () => gone || f.size > RETRY_LIMIT || void whole(), { once: true });
+    el.src = stream;
+  } else void whole();
+  return () => {
+    gone = true;
+    el.removeAttribute("src");
+    URL.revokeObjectURL(url);
+  };
+};
+
+/** Shows the progress in the message. */
+async function fetchWhole(f: FileInfo) {
+  store.progress[f.id] = 0;
+  try {
+    return await loadFile(f, (part) => (store.progress[f.id] = part));
+  } finally {
+    delete store.progress[f.id];
+  }
+}
 
 export async function save(f: FileInfo) {
-  if (isDesktop) return desktop("save_file", f);
-  const a = document.createElement("a");
-  a.href = fileUrl(f, true);
-  a.download = f.name;
-  a.click();
+  if (isDesktop) return invoke("save_file", { file: source(f) }).catch(() => failed(f));
+  try {
+    // ponytail: the whole file goes through the browser's blob storage. Stream it with the service worker if someone
+    // saves files too big for that, Safari can't do it though.
+    const url = URL.createObjectURL(await fetchWhole(f));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = f.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch {
+    failed(f);
+  }
 }
 
 export async function open(f: FileInfo) {
   if (!canOpen(f)) return save(f);
-  if (isDesktop) return desktop("open_file", f);
-  window.open(fileUrl(f), "_blank", "noopener");
+  if (isDesktop) return invoke("open_file", { file: source(f) }).catch(() => failed(f));
+  const stream = streamUrl(f);
+  if (stream) return void window.open(stream, "_blank", "noopener");
+  // Opened during the click, otherwise the browser blocks it.
+  const tab = window.open("", "_blank");
+  try {
+    const blob = await fetchWhole(f);
+    // This tab counts as a part of the app. A page or a drawing with a script in it could read the notes, so it is shown as text.
+    const safe = /^(image\/(?!svg)|video\/|audio\/|application\/pdf$)/.test(f.mime) ? f.mime : "text/plain;charset=utf-8";
+    const url = URL.createObjectURL(blob.slice(0, blob.size, safe));
+    if (tab) tab.location.href = url;
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch {
+    tab?.close();
+    failed(f);
+  }
 }
 
 export function openLink(e: MouseEvent, url: string) {
@@ -51,7 +120,7 @@ export async function copy(text: string) {
 
 export async function copyImage(f: FileInfo) {
   const png = async () => {
-    const img = await createImageBitmap(await (await fetch(fileUrl(f))).blob());
+    const img = await createImageBitmap(await loadFile(f));
     const c = document.createElement("canvas");
     c.width = img.width;
     c.height = img.height;

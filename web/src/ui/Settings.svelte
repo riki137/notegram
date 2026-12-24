@@ -1,6 +1,7 @@
 <script lang="ts">
   import { renderSVG } from "uqr";
   import { untrack } from "svelte";
+  import { addPerson, changePassword as change, createPairCode } from "../lib/account";
   import { api, ApiError, server, setServer } from "../lib/api";
   import { isTouch } from "../lib/platform";
   import { store } from "../lib/store.svelte";
@@ -60,9 +61,8 @@
 
   const pair = () =>
     run(async () => {
-      const { code } = await api("POST", "/api/pair");
-      // Generated here from our own address and a hex code, so it is safe to insert as markup.
-      qr = renderSVG(`${origin}/pair#${code}`, { border: 2 });
+      // Generated here from our own address and hex codes, so it is safe to insert as markup.
+      qr = renderSVG(`${origin}/pair#${await createPairCode()}`, { border: 2 });
     });
   // The code disappears when it expires, or as soon as the other device has used it.
   $effect(() => {
@@ -81,13 +81,13 @@
 
   const submit = (f: () => Promise<unknown>) => (e: SubmitEvent) => (e.preventDefault(), run(f));
   const changePassword = submit(async () => {
-    await api("POST", "/api/password", { old, new: fresh });
+    await change(old, fresh);
     go("");
     ui.say("Password changed. Other devices were signed out.");
   });
   const addUser = submit(async () => {
     const added = name.trim();
-    await api("POST", "/api/users", { name: added, password: fresh });
+    await addPerson(added, fresh);
     go("people");
     ui.say(`Added ${added}`);
   });

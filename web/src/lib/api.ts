@@ -54,15 +54,9 @@ export async function toError(res: Response) {
   return new ApiError(res.status, message ?? `The server answered with error ${res.status}`);
 }
 
-function media(path: string, query = "") {
-  const key = server.media_key ? `k=${server.media_key}` : "";
-  const q = [key, query].filter(Boolean).join("&");
-  return server.url + path + (q && `?${q}`);
-}
-
-export const thumbUrl = (id: string) => media(`/thumbs/${id}`);
-export const fileUrl = (f: { id: string; name: string }, download = false) =>
-  media(`/files/${f.id}/${encodeURIComponent(f.name.replace(/[/\\]/g, "_"))}`, download ? "dl=1" : "");
+/** Addresses of encrypted files. The names are not in them, because the server doesn't know them. */
+export const thumbUrl = (id: string) => `${server.url}/thumbs/${id}`;
+export const fileUrl = (id: string) => `${server.url}/files/${id}`;
 
 export function deviceName() {
   const ua = navigator.userAgent;

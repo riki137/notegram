@@ -16,6 +16,11 @@ use std::{
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
+/// Devices send something derived from the password. To the server it is just 64 hex digits, and notes are any text.
+fn auth(password: &str) -> String {
+    format!("{:0<64}", password.bytes().map(|b| format!("{b:02x}")).collect::<String>())
+}
+
 fn uuid() -> String {
     format!("00000000-0000-7000-8000-{:012x}", NEXT.fetch_add(1, Ordering::Relaxed))
 }
@@ -37,7 +42,6 @@ impl Server {
         let child = Command::new(env!("CARGO_BIN_EXE_notegram"))
             .env("NOTEGRAM_DATA", dir)
             .env("NOTEGRAM_PORT", port.to_string())
-            .env("NOTEGRAM_PREVIEW_PRIVATE", "1")
             .stdout(Stdio::null())
             .spawn()
             .unwrap();
@@ -56,7 +60,7 @@ impl Server {
     fn client(&self, path: &str, name: &str) -> Client {
         let base = format!("http://127.0.0.1:{}", self.port);
         let r: Value = ureq::post(&format!("{base}{path}"))
-            .send_json(json!({ "name": name, "password": "password1", "device": "test", "native": true }))
+            .send_json(json!({ "name": name, "auth": auth("password1"), "device": "test", "native": true }))
             .unwrap()
             .into_json()
             .unwrap();
@@ -93,7 +97,7 @@ impl Client {
     }
     fn send(&self, body: &str) -> String {
         let id = uuid();
-        assert_eq!(self.call("PUT", &format!("/api/messages/{id}"), json!({ "body": body })).0, 200);
+        assert_eq!(self.call("PUT", &format!("/api/messages/{id}"), json!({ "data": body })).0, 200);
         id
     }
     fn list(&self, query: &str) -> Vec<Value> {
@@ -106,9 +110,9 @@ impl Client {
         let lines = BufReader::new(r.into_reader()).lines().map_while(Result::ok);
         Some(lines.filter_map(|l| l.strip_prefix("data: ").map(|d| serde_json::from_str(d).unwrap())))
     }
-    fn upload(&self, data: &[u8], name: &str, mime: &str) -> String {
+    fn upload(&self, data: &[u8]) -> String {
         let id = uuid();
-        let meta = json!({ "id": id, "name": name, "mime": mime, "size": data.len() });
+        let meta = json!({ "id": id, "size": data.len() });
         assert_eq!(self.call("POST", "/api/files", meta).0, 200);
         self.req("PATCH", &format!("/api/files/{id}?offset=0")).send_bytes(data).unwrap();
         id
@@ -163,11 +167,11 @@ fn sync_survives_crashes_disconnects_and_retries() {
                 };
                 for i in 0..150 {
                     let path = format!("/api/messages/{}", uuid());
-                    let body = json!({ "body": format!("w{w} m{i}") });
+                    let body = json!({ "data": format!("w{w} m{i}") });
                     retry("PUT", &path, body.clone());
                     match i % 5 {
                         0 => retry("PUT", &path, body),
-                        1 => retry("PATCH", &path, json!({ "body": format!("w{w} m{i} edited") })),
+                        1 => retry("PATCH", &path, json!({ "data": format!("w{w} m{i} edited") })),
                         2 => retry("DELETE", &path, Value::Null),
                         _ => {}
                     }
@@ -190,7 +194,7 @@ fn sync_survives_crashes_disconnects_and_retries() {
         assert_eq!(state.len(), 300, "lost or duplicated messages");
         let live = state.values().filter(|m| m["deleted"] == false).count();
         assert_eq!(live, 240);
-        assert_eq!(state.values().filter(|m| m["body"].as_str().unwrap().ends_with("edited")).count(), 60);
+        assert_eq!(state.values().filter(|m| m["data"].as_str().is_some_and(|d| d.ends_with("edited"))).count(), 60);
         let times: std::collections::BTreeSet<_> = state.values().map(|m| m["created_at"].as_i64()).collect();
         assert_eq!(times.len(), 300, "the order must be unambiguous");
     }
@@ -206,7 +210,7 @@ fn another_device_gets_a_message_quickly() {
     for i in 0..20 {
         let t = Instant::now();
         me.send(&i.to_string());
-        assert_eq!(events.next().unwrap()["messages"][0]["body"], i.to_string());
+        assert_eq!(events.next().unwrap()["messages"][0]["data"], i.to_string());
         times.push(t.elapsed());
     }
     times.sort();
@@ -217,110 +221,61 @@ fn another_device_gets_a_message_quickly() {
 }
 
 #[test]
-fn messages_edit_delete_page_and_search() {
+fn messages_edit_delete_and_page() {
     let server = Server::start();
     let me = server.client("/api/setup", "me");
-    let a = me.send("Žltý kôň");
-    let file = me.upload(b"%PDF", "Faktúra 2026.pdf", "application/pdf");
+    let a = me.send("a");
+    let file = me.upload(b"%PDF");
     let b = uuid();
-    let (status, m) = me.call("PUT", &format!("/api/messages/{b}"), json!({ "files": [file] }));
-    assert_eq!((status, &m["files"][0]["name"], &m["deleted"]), (200, &json!("Faktúra 2026.pdf"), &json!(false)));
-
-    assert_eq!(me.list("?q=zlty%20ko").len(), 1);
-    assert_eq!(me.list("?q=fakt").len(), 1);
-    assert_eq!(me.list("?q=%22*(").len(), 0);
-    assert_eq!(me.call("PATCH", &format!("/api/messages/{a}"), json!({ "body": "changed" })).1["body"], "changed");
-    assert_eq!(me.list("?q=zlty").len(), 0);
-    assert_eq!(me.call("PUT", &format!("/api/messages/{}", uuid()), json!({ "body": "  " })).0, 400);
+    let (status, m) = me.call("PUT", &format!("/api/messages/{b}"), json!({ "data": "b", "files": [file] }));
+    assert_eq!((status, &m["data"], &m["deleted"]), (200, &json!("b"), &json!(false)));
+    assert_eq!(me.call("PATCH", &format!("/api/messages/{a}"), json!({ "data": "changed" })).1["data"], "changed");
+    assert_eq!(me.call("PUT", &format!("/api/messages/{}", uuid()), json!({ "data": "" })).0, 400);
 
     // Deleting removes the bytes, and wins over a late edit or create.
     assert!(server.dir.join("files").join(&file).exists());
     assert_eq!(me.call("DELETE", &format!("/api/messages/{b}"), Value::Null).0, 204);
     assert!(!server.dir.join("files").join(&file).exists());
-    assert_eq!(me.call("PATCH", &format!("/api/messages/{b}"), json!({ "body": "x" })).1["deleted"], true);
+    assert_eq!(me.call("PATCH", &format!("/api/messages/{b}"), json!({ "data": "x" })).1["data"], Value::Null);
     let never_arrived = uuid();
     assert_eq!(me.call("DELETE", &format!("/api/messages/{never_arrived}"), Value::Null).0, 204);
-    assert_eq!(me.call("PUT", &format!("/api/messages/{never_arrived}"), json!({ "body": "x" })).1["deleted"], true);
+    assert_eq!(me.call("PUT", &format!("/api/messages/{never_arrived}"), json!({ "data": "x" })).1["deleted"], true);
 
     for i in 0..120 {
         me.send(&format!("m{i}"));
     }
     let first = me.list("");
     let second = me.list(&format!("?before={}", first[99]["created_at"]));
-    assert_eq!((first.len(), &first[0]["body"], second.len()), (100, &json!("m119"), 21));
+    assert_eq!((first.len(), &first[0]["data"], second.len()), (100, &json!("m119"), 21));
 
     // A client that is ahead of the server (restored backup) is told to start over.
     assert_eq!(me.events(9999).unwrap().next().unwrap()["reset"], true);
-}
-
-/// Answers every request with the same page, after a moment.
-fn site(page: &'static str) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    spawn(move || {
-        for mut tcp in listener.incoming().flatten() {
-            let _ = tcp.read(&mut [0; 4096]);
-            sleep(Duration::from_millis(300));
-            let _ = write!(tcp, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n{page}");
-        }
-    });
-    url
-}
-
-#[test]
-fn a_single_link_gets_a_preview() {
-    let server = Server::start();
-    let me = server.client("/api/setup", "me");
-    let url = site("<title>Marmalade</title><meta name=description content='Seville oranges'>");
-    let mut events = me.events(0).unwrap().flat_map(|b| b["messages"].as_array().unwrap().clone());
-
-    let id = me.send(&url);
-    let plain = events.next().unwrap();
-    assert_eq!((&plain["id"], &plain["preview"]), (&json!(id), &Value::Null));
-    let done = events.next().unwrap();
-    assert_eq!(done["preview"], json!({ "url": url, "title": "Marmalade", "description": "Seville oranges" }));
-    assert_eq!((&done["id"], &done["body"], &done["edited_at"]), (&json!(id), &json!(url), &Value::Null));
-    assert_eq!(me.list("?q=marm").len(), 1, "found by the title");
-
-    // Text around the link: no preview, and the old one is gone.
-    let path = format!("/api/messages/{id}");
-    assert_eq!(me.call("PATCH", &path, json!({ "body": format!("read {url}") })).1["preview"], Value::Null);
-    assert_eq!(me.list("?q=marm").len(), 0);
-
-    // Edited and deleted while the page was still loading: neither gets a preview.
-    let (edited, deleted) = (me.send(&url), me.send(&url));
-    assert_eq!(me.call("PATCH", &format!("/api/messages/{edited}"), json!({ "body": "changed" })).0, 200);
-    assert_eq!(me.call("DELETE", &format!("/api/messages/{deleted}"), Value::Null).0, 204);
-    sleep(Duration::from_millis(1000));
-    let left = me.list("");
-    assert_eq!(left.len(), 2);
-    assert!(left.iter().all(|m| m["preview"].is_null()));
 }
 
 #[test]
 fn accounts_are_isolated() {
     let server = Server::start();
     let me = server.client("/api/setup", "me");
-    assert_eq!(me.call("POST", "/api/users", json!({ "name": "eve", "password": "password1" })).0, 201);
+    assert_eq!(me.call("POST", "/api/users", json!({ "name": "eve", "auth": auth("password1") })).0, 201);
     let eve = server.client("/api/login", "eve");
-    let file = me.upload(b"secret", "s.html", "text/html");
+    let file = me.upload(b"secret");
     let id = uuid();
-    me.call("PUT", &format!("/api/messages/{id}"), json!({ "body": "secret", "files": [file] }));
+    me.call("PUT", &format!("/api/messages/{id}"), json!({ "data": "secret", "files": [file] }));
     let path = format!("/api/messages/{id}");
 
-    assert_eq!(eve.list("").len() + eve.list("?q=secret").len(), 0);
+    assert_eq!(eve.list("").len(), 0);
     assert_eq!(eve.events(0).unwrap().next().unwrap()["messages"], json!([]));
-    assert_eq!(eve.call("PATCH", &path, json!({ "body": "x" })).0, 404);
+    assert_eq!(eve.call("PATCH", &path, json!({ "data": "x" })).0, 404);
     assert_eq!(eve.call("DELETE", &path, Value::Null).0, 404);
-    assert_eq!(eve.call("PUT", &path, json!({ "body": "x" })).0, 409);
-    assert_eq!(eve.call("PUT", &format!("/api/messages/{}", uuid()), json!({ "files": [file] })).0, 409);
-    assert_eq!(eve.call("GET", &format!("/files/{file}/s.html"), Value::Null).0, 404);
+    assert_eq!(eve.call("PUT", &path, json!({ "data": "x" })).0, 409);
+    assert_eq!(eve.call("PUT", &format!("/api/messages/{}", uuid()), json!({ "data": "x", "files": [file] })).0, 409);
+    assert_eq!(eve.call("GET", &format!("/files/{file}"), Value::Null).0, 404);
     assert_eq!(eve.call("PATCH", &format!("/api/files/{file}?offset=0"), json!("x")).0, 404);
     assert_eq!(eve.call("GET", "/api/users", Value::Null).0, 403);
 
-    let get = |k: &str| ureq::get(&format!("{}/files/{file}/s.html?k={k}", me.base)).call();
+    let get = |k: &str| ureq::get(&format!("{}/files/{file}?k={k}", me.base)).call();
     let mine = get(&me.media).unwrap();
-    assert!(mine.header("content-security-policy").unwrap().starts_with("sandbox"));
+    assert!(mine.header("content-type") == Some("application/octet-stream"));
     assert_eq!(mine.into_string().unwrap(), "secret");
     assert!(get(&eve.media).is_err() && get("x").is_err());
     // The media key opens nothing but media.
@@ -339,15 +294,32 @@ fn signing_in() {
     let server = Server::start();
     let me = server.client("/api/setup", "me");
     let post = |path: &str, body: Value| me.call("POST", path, body);
-    assert_eq!(post("/api/setup", json!({ "name": "x", "password": "password1" })).0, 409);
+    assert_eq!(post("/api/setup", json!({ "name": "x", "auth": auth("password1") })).0, 409);
 
-    let code = post("/api/pair", Value::Null).1["code"].clone();
-    assert!(post("/api/pair/claim", json!({ "code": code, "native": true })).1["token"].is_string());
+    // The first device creates the account's key. Nobody can replace it without knowing it.
+    let login = |password: &str| post("/api/login", json!({ "name": "me", "auth": auth(password), "native": true }));
+    assert_eq!(login("password1").1["key"], Value::Null);
+    assert_eq!(me.call("PUT", "/api/key", json!({ "key": "k1" })).0, 204);
+    assert_eq!(me.call("PUT", "/api/key", json!({ "key": "other" })).0, 409);
+    assert_eq!(login("password1").1["key"], "k1");
+    assert_eq!(me.call("PUT", "/api/key", json!({ "key": "k2", "replaces": "k1" })).0, 204);
+
+    let code = post("/api/pair", json!({ "key": "for the other device" })).1["code"].clone();
+    let claimed = post("/api/pair/claim", json!({ "code": code, "native": true })).1;
+    assert!(claimed["token"].is_string() && claimed["key"] == "for the other device");
     assert_eq!(post("/api/pair/claim", json!({ "code": code, "native": true })).0, 410, "a code works once");
+
+    let change = |old: &str| post("/api/password", json!({ "old": auth(old), "new": auth("password2"), "key": "k3" })).0;
+    assert_eq!((change("wrong"), change("password1")), (400, 204));
+    assert_eq!((login("password1").0, login("password2").1["key"].clone()), (401, json!("k3")));
+
+    // Apps from before the encryption send the password itself. They are told to update.
+    let old = post("/api/login", json!({ "name": "me", "password": "password2", "native": true }));
+    assert!(old.0 == 400 && old.1["error"].as_str().unwrap().contains("newer app"));
 
     let web = ureq::post(&format!("{}/api/login", me.base))
         .set("X-Forwarded-Proto", "https")
-        .send_json(json!({ "name": "ME", "password": "password1" }))
+        .send_json(json!({ "name": "ME", "auth": auth("password2") }))
         .unwrap();
     let cookie = web.header("set-cookie").unwrap().to_string();
     assert!(cookie.contains("HttpOnly; SameSite=Strict") && cookie.contains("; Secure"));
@@ -355,7 +327,7 @@ fn signing_in() {
     let value = cookie.split(';').next().unwrap();
     assert_eq!(ureq::get(&format!("{}/api/me", me.base)).set("Cookie", value).call().unwrap().status(), 200);
 
-    let bad = || post("/api/login", json!({ "name": "me", "password": "wrong" })).0;
+    let bad = || post("/api/login", json!({ "name": "me", "auth": auth("wrong") })).0;
     assert_eq!((0..6).map(|_| bad()).collect::<Vec<_>>(), [401, 401, 401, 401, 401, 429]);
 }
 
@@ -365,7 +337,7 @@ fn an_interrupted_upload_resumes() {
     let me = server.client("/api/setup", "me");
     let data: Vec<u8> = (0..5_000_000u32).map(|i| (i.wrapping_mul(2654435761) >> 24) as u8).collect();
     let id = uuid();
-    let meta = json!({ "id": id, "name": "big.bin", "mime": "application/octet-stream", "size": data.len() });
+    let meta = json!({ "id": id, "size": data.len() });
     assert_eq!(me.call("POST", "/api/files", meta.clone()).1["received"], 0);
 
     // Promise 5 MB, send 2 MB, then drop the connection.
@@ -382,18 +354,18 @@ fn an_interrupted_upload_resumes() {
     sleep(Duration::from_millis(200));
 
     let message = format!("/api/messages/{}", uuid());
-    assert_eq!(me.call("PUT", &message, json!({ "files": [id] })).0, 409, "incomplete files can't be attached");
+    assert_eq!(me.call("PUT", &message, json!({ "data": "x", "files": [id] })).0, 409, "incomplete files can't be attached");
     let received = me.call("POST", "/api/files", meta).1["received"].as_u64().unwrap() as usize;
     assert!(received > 0 && received <= 2_000_000);
     // Overlap on purpose: a resume may repeat bytes that already arrived.
     let from = received - 1000;
     me.req("PATCH", &format!("/api/files/{id}?offset={from}")).send_bytes(&data[from..]).unwrap();
-    assert_eq!(me.call("PUT", &message, json!({ "files": [id] })).0, 200);
+    assert_eq!(me.call("PUT", &message, json!({ "data": "x", "files": [id] })).0, 200);
 
     let mut got = Vec::new();
-    me.req("GET", &format!("/files/{id}/big.bin")).call().unwrap().into_reader().read_to_end(&mut got).unwrap();
+    me.req("GET", &format!("/files/{id}")).call().unwrap().into_reader().read_to_end(&mut got).unwrap();
     assert!(got == data, "the file changed on the way");
-    let part = me.req("GET", &format!("/files/{id}/big.bin")).set("Range", "bytes=100-199").call().unwrap();
+    let part = me.req("GET", &format!("/files/{id}")).set("Range", "bytes=100-199").call().unwrap();
     assert_eq!(part.status(), 206);
     let mut got = Vec::new();
     part.into_reader().read_to_end(&mut got).unwrap();

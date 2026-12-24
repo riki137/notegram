@@ -1,3 +1,4 @@
+import { newKey } from "./crypto";
 import * as db from "./db";
 import type { Me, Message, Op } from "./types";
 
@@ -59,6 +60,12 @@ class Store {
       db.allOps(),
       db.getMeta<boolean>("complete"),
     ]);
+    // Files waiting since version 0.1 have no key yet. It has to stay the same for an upload to continue.
+    for (const o of ops) {
+      if (o.files.every((f) => f.key)) continue;
+      for (const f of o.files) f.key ||= newKey();
+      void db.putOp(o);
+    }
     // Anything typed while the database was opening is already in memory. Keep it.
     const stored = new Set(ops.map((o) => o.n));
     this.outbox = [...ops, ...this.outbox.filter((o) => !stored.has(o.n) && o.n > (ops.at(-1)?.n ?? 0) && this.fresh.has(o.n))];

@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/riki137/notegram/releases/latest"><img src="https://img.shields.io/github/v/release/riki137/notegram?label=release&color=F6B21B&labelColor=1C2326" alt="Latest release"></a>&nbsp;
-  <a href="https://github.com/riki137/notegram/pkgs/container/notegram"><img src="https://img.shields.io/badge/docker_image-4_MB-F6B21B?labelColor=1C2326" alt="Docker image: 4 MB"></a>&nbsp;
+  <a href="https://github.com/riki137/notegram/pkgs/container/notegram"><img src="https://img.shields.io/badge/docker_image-3_MB-F6B21B?labelColor=1C2326" alt="Docker image: 3 MB"></a>&nbsp;
   <a href="#how-small-and-fast-is-it"><img src="https://img.shields.io/badge/server_RAM-~3_MB-F6B21B?labelColor=1C2326" alt="Server RAM: about 3 MB"></a>&nbsp;
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-F6B21B?labelColor=1C2326" alt="License: GPL-3.0"></a>
 </p>
@@ -17,6 +17,7 @@
 
 Notegram is for the things you'd otherwise send to yourself: a link, a photo, a shopping list, a PDF you need on the other computer. Write a note on one device and it shows up on the others.
 
+- **End-to-end encrypted.** Your server stores the notes and files, but can't read them.
 - **Uses about 3 MB of RAM on your server.** It's a single Rust binary with SQLite.
 - **Native Android app, no HTML inside.** Written in Kotlin, with your notes on screen in 0.3 s.
 - **Extremely fast desktop apps, open in under 0.5 s.** For Windows, macOS and Linux, up to 5 MB each and no Electron.
@@ -29,8 +30,7 @@ The server runs in Docker, a Raspberry Pi is more than enough. On an iPhone it r
 
 - Send text, photos, videos, GIFs and any other file. Paste a screenshot or drop in a whole pile.
 - Write without a connection. Notes are sent once you're back online, and an interrupted upload continues where it stopped.
-- Search, edit and delete notes. `Inline code` and code blocks work too.
-- A note with nothing but a link shows the page's title and description.
+- Search, edit and delete notes, also offline. `Inline code` and code blocks work too.
 - Share to Notegram from any Android app.
 - Sign in on your phone by scanning a QR code.
 - Add more people to the same server, each has their own private notes.
@@ -90,6 +90,8 @@ To update it:
 docker compose pull && docker compose up -d
 ```
 
+When updating from 0.1, update the server first and then the apps. Every device asks for the password once, because the encryption key is made from it. The old notes are then encrypted by themselves. Backups from before the update are not encrypted, so delete them once you don't need them.
+
 To back it up, stop it and copy the whole `/data` volume. It has the database (`notegram.db`) and all the files.
 
 To reset a forgotten password:
@@ -98,21 +100,27 @@ To reset a forgotten password:
 docker exec -it notegram /notegram passwd <name>
 ```
 
+Then sign in first on a device where you already used Notegram. It still has the key to your notes and locks it with the new password. If there is no such device, nobody can read the notes anymore. `docker exec -it notegram /notegram erase <name>` deletes them, so the account can start again.
+
 If you mount your own folder instead of the named volume, user 1000 has to be able to write to it: `chown 1000:1000 ./data`
 
 ## Questions
 
 ### Are my notes end-to-end encrypted?
 
-No. Whoever runs the server can read them, so run it yourself or use the server of someone you trust.
+Yes. Text, file names and files are encrypted on your device, and the server never gets the password or the key. A device you sign in on keeps the key, so you don't type the password again.
 
-### Does it open the links I save?
+What the server still sees: account and device names, when notes were written, and how many notes and files there are and how big.
 
-Only when a note is a single link. Your server opens the page once, to read its title and description. It never connects to addresses in your home network, so those links stay as they are.
+There are two limits. The web app itself comes from the server, so someone who controls the server could change it to steal the password. The Android and desktop apps don't have this problem. And whoever has the server's data can try to guess the password on their own computer, so choose a long one.
+
+### Is it safe against quantum computers?
+
+Yes, as far as anyone knows today. Quantum computers break public-key cryptography, and the encryption of notes doesn't use any. It's all AES-256-GCM, HMAC-SHA256 and Argon2id. HTTPS is separate and depends on your proxy and browser, but it only carries what is already encrypted.
 
 ### Does it work offline?
 
-Yes, you can read the notes saved on the device and write new ones. In a browser or on an iPhone this needs HTTPS. Search always needs a connection.
+Yes, you can read the notes saved on the device and write new ones. Search works too. In a browser or on an iPhone this needs HTTPS.
 
 ### Does it sync in the background?
 
@@ -130,8 +138,8 @@ On Windows and macOS it starts hidden when you log in, so it opens instantly. Yo
 
 | What | Measured |
 |---|---|
-| Server RAM with nobody connected | 3.2 MB |
-| Server RAM with 10 devices connected | under 5 MB |
+| Server RAM with nobody connected | 2.5 MB |
+| Server RAM with 10 devices connected | under 4 MB |
 | From sending a note to another device having it | 10 ms, plus your network |
 | Opening the Android app with 1000 notes | 0.3 s |
 | Opening the desktop apps | 0.2 to 0.45 s |

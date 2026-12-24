@@ -1,5 +1,6 @@
 import { rgbaToThumbHash, thumbHashToDataURL } from "thumbhash";
-import { uuid } from "./api";
+import { fileUrl, headers, thumbUrl, toError, uuid } from "./api";
+import { newKey, openFile, openThumb } from "./crypto";
 import type { FileInfo } from "./types";
 
 export interface Prepared {
@@ -33,6 +34,7 @@ export async function prepare(file: File): Promise<Prepared> {
     duration: null,
     thumbhash: null,
     has_thumb: false,
+    key: newKey(),
   };
   let thumb: Blob | null = null;
   const url = URL.createObjectURL(file);
@@ -96,6 +98,15 @@ async function draw(source: CanvasImageSource, w: number, h: number, info: FileI
   // Safari can't write WebP and returns PNG instead, which is several times larger than JPEG.
   return webp?.type === "image/webp" ? webp : encode("image/jpeg");
 }
+
+async function download(url: string) {
+  const res = await fetch(url, { headers: headers() });
+  if (!res.ok) throw await toError(res);
+  return res;
+}
+export const loadThumb = async (f: FileInfo) => openThumb(f.key, await (await download(thumbUrl(f.id))).blob());
+export const loadFile = async (f: FileInfo, progress?: (part: number) => void) =>
+  openFile(f.key, f.size, f.mime, (await download(fileUrl(f.id))).body!, progress);
 
 const blurs = new Map<string, string>();
 /** The tiny blurred preview that fills the space until the picture arrives. */

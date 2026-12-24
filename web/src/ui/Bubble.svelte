@@ -1,7 +1,6 @@
 <script lang="ts">
-  import { fileUrl } from "../lib/api";
   import { formatSize, isVisual } from "../lib/media";
-  import { canOpen, open, openLink, save } from "../lib/platform";
+  import { canOpen, open, openLink, play, save } from "../lib/platform";
   import { store } from "../lib/store.svelte";
   import { retry } from "../lib/sync";
   import { isBigEmoji, parse, split } from "../lib/text";
@@ -103,7 +102,7 @@
         </button>
         {#if !op}<button class="icon-button" aria-label="Save {f.name}" onclick={() => save(f)}><Icon name="download" size={20} /></button>{/if}
       </div>
-      {#if f.mime.startsWith("audio/") && !op}<audio controls preload="none" src={fileUrl(f)}></audio>{/if}
+      {#if f.mime.startsWith("audio/") && !op}<audio controls preload="none" {@attach play(f)}></audio>{/if}
     {/each}
     <div class="text">
       {#if preview}<a class="preview" href={preview.url} title={preview.url} target="_blank" rel="noopener noreferrer" onclick={(e) => openLink(e, preview.url)}><strong>{@render marked(preview.title)}</strong>{#if preview.description}<span class="description">{@render marked(preview.description)}</span>{/if}<span class="site">{new URL(preview.url).hostname.replace(/^www\./, "")}</span></a>{:else}{#each parts as p}{#if p.kind === "link"}<a href={p.url} target="_blank" rel="noopener noreferrer" onclick={(e) => openLink(e, p.url)}>{@render marked(p.text)}</a>{:else if p.kind === "code"}<code>{@render marked(p.text)}</code>{:else if p.kind === "block"}<pre>{@render marked(p.text)}</pre>{:else}{@render marked(p.text)}{/if}{/each}{/if}<span class="stamp">

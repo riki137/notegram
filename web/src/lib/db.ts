@@ -70,6 +70,10 @@ export async function messagesBefore(before: number, limit: number, until = Infi
   return found.reverse();
 }
 
+export const getMessage = (id: string) => tx<Message>(["messages"], "readonly", (t) => t.objectStore("messages").get(id));
+/** Oldest first, or undefined when the browser refuses storage. */
+export const allMessages = () => tx<Message[]>(["messages"], "readonly", (t) => t.objectStore("messages").index("created_at").getAll());
+
 export const getMeta = <T>(key: string) => tx<T>(["meta"], "readonly", (t) => t.objectStore("meta").get(key));
 export const setMeta = (key: string, value: unknown) =>
   tx(["meta"], "readwrite", (t) => void t.objectStore("meta").put(value, key));

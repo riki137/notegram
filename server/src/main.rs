@@ -1,7 +1,7 @@
 mod auth;
 mod db;
 mod files;
-mod preview;
+mod seal;
 mod sync;
 
 use axum::{
@@ -20,7 +20,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use tokio::sync::{watch, Semaphore};
+use tokio::sync::watch;
 use tower_http::cors::CorsLayer;
 
 pub struct App {
@@ -29,9 +29,7 @@ pub struct App {
     /// Fires on every write. Event streams then look into the database themselves.
     // ponytail: one signal for all accounts; each wake-up costs one indexed lookup per open stream.
     changed: watch::Sender<()>,
-    hashing: Semaphore,
-    /// A page takes up to 1 MB of memory while it is read.
-    previews: Semaphore,
+    sealing: tokio::sync::Mutex<()>,
     limits: auth::Limits,
 }
 
@@ -116,7 +114,7 @@ async fn web(uri: Uri, headers: HeaderMap) -> Response {
     h.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(
-            "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; \
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; media-src 'self' blob:; \
              style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         ),
     );
@@ -143,6 +141,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/api/login", post(auth::login))
         .route("/api/logout", post(auth::logout))
         .route("/api/me", get(auth::me))
+        .route("/api/key", put(auth::put_key))
         .route("/api/password", post(auth::password))
         .route("/api/sessions", get(auth::sessions))
         .route("/api/sessions/{id}", delete(auth::revoke))
@@ -152,11 +151,11 @@ fn router(app: Arc<App>) -> Router {
         .route("/api/users/{id}", delete(auth::remove_user))
         .route("/api/events", get(sync::events))
         .route("/api/messages", get(sync::list))
-        .route("/api/messages/{id}", put(sync::put).patch(sync::edit).delete(sync::delete))
+        .route("/api/messages/{id}", put(sync::put).patch(sync::edit).delete(sync::delete).layer(DefaultBodyLimit::max(4 << 20)))
         .route("/api/files", post(files::create))
         .route("/api/files/{id}", patch(files::upload).layer(DefaultBodyLimit::disable()))
         .route("/api/files/{id}/thumb", put(files::put_thumb))
-        .route("/files/{id}/{name}", get(files::get_file))
+        .route("/files/{id}", get(files::get_file))
         .route("/thumbs/{id}", get(files::get_thumb))
         .fallback(web)
         .layer(cors)
@@ -181,7 +180,8 @@ fn main() {
             .and_then(|rt| rt.block_on(serve(dir, &port))),
         ["health"] => health(&port),
         ["passwd", name] => passwd(dir, name),
-        _ => Err(Error::bad("Usage: notegram [health | passwd <name>]")),
+        ["erase", name] => erase(dir, name),
+        _ => Err(Error::bad("Usage: notegram [health | passwd <name> | erase <name>]")),
     };
     if let Err(e) = result {
         eprintln!("{}", e.1);
@@ -193,7 +193,8 @@ async fn serve(dir: PathBuf, port: &str) -> Result<()> {
     let mut db = db::open(&dir)?;
     if let (Some(name), Some(password)) = (env("NOTEGRAM_USER"), env("NOTEGRAM_PASSWORD")) {
         if db.query_row("SELECT NOT EXISTS(SELECT 1 FROM user)", [], |r| r.get(0))? {
-            auth::first_user(&mut db, &name, &auth::hash_password(&password)?)?;
+            let hash = auth::hash_password(&db, &name, &password)?;
+            auth::first_user(&mut db, &name, &hash)?;
             println!("Created the account \"{name}\"");
         }
     }
@@ -201,14 +202,14 @@ async fn serve(dir: PathBuf, port: &str) -> Result<()> {
         db: Mutex::new(db),
         dir,
         changed: watch::Sender::new(()),
-        hashing: Semaphore::new(1),
-        previews: Semaphore::new(2),
+        sealing: tokio::sync::Mutex::new(()),
         limits: auth::Limits::default(),
     });
     let gc = app.clone();
     tokio::spawn(async move {
         loop {
             let _ = gc.collect_garbage().await;
+            let _ = gc.seal_old_notes().await;
             tokio::time::sleep(Duration::from_secs(3600)).await;
         }
     });
@@ -246,12 +247,37 @@ fn passwd(dir: PathBuf, name: &str) -> Result<()> {
     println!("New password for {name} (it is shown while you type):");
     let mut password = String::new();
     std::io::stdin().read_line(&mut password)?;
-    let hash = auth::hash_password(password.trim_end_matches(['\r', '\n']))?;
     let db = db::open(&dir)?;
+    let hash = auth::hash_password(&db, name, password.trim_end_matches(['\r', '\n']))?;
     if db.execute("UPDATE user SET password_hash = ? WHERE name = ?", [&hash, name])? == 0 {
         return Err(Error::bad("There is no account with that name"));
     }
     db.execute("DELETE FROM session WHERE user_id = (SELECT id FROM user WHERE name = ?)", [name])?;
     println!("Password changed. Every device has to sign in again.");
+    println!("The notes are encrypted and this server can't read them. Sign in first on a device that was signed in");
+    println!("until now, it still has their key. If there is none, the notes are lost and `notegram erase {name}`");
+    println!("lets the account start over.");
+    Ok(())
+}
+
+/// For an account whose password is forgotten and that has no device left.
+fn erase(dir: PathBuf, name: &str) -> Result<()> {
+    println!("This deletes all notes and files of {name}. Type the name again to continue:");
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    if answer.trim() != name {
+        return Err(Error::bad("Nothing was deleted"));
+    }
+    let mut db = db::open(&dir)?;
+    let tx = db.transaction()?;
+    let user: i64 = tx
+        .query_row("SELECT id FROM user WHERE name = ?", [name], |r| r.get(0))
+        .map_err(|_| Error::bad("There is no account with that name"))?;
+    for table in ["message", "file", "session"] {
+        tx.execute(&format!("DELETE FROM {table} WHERE user_id = ?"), [user])?; // the server removes the files from the disk
+    }
+    tx.execute("UPDATE user SET key = NULL, old_key = NULL, last_seq = 0 WHERE id = ?", [user])?;
+    tx.commit()?;
+    println!("Deleted. The account can sign in again and starts empty.");
     Ok(())
 }

@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
-  import { api } from "../lib/api";
+  import { allMessages } from "../lib/db";
   import { isVisual } from "../lib/media";
   import { copy } from "../lib/platform";
   import { store } from "../lib/store.svelte";
   import { remove } from "../lib/sync";
-  import { matches } from "../lib/text";
+  import { matcher, matches } from "../lib/text";
   import type { Message } from "../lib/types";
   import { ui } from "../lib/ui.svelte";
   import Bubble from "./Bubble.svelte";
@@ -21,7 +21,6 @@
   let searching = $state(false);
   let query = $state("");
   let results = $state.raw<Message[] | null>(null);
-  let searchFailed = $state(false);
   /** The match being shown, 0 is the newest. */
   let at = $state(0);
   /** The list of matches is open. */
@@ -97,22 +96,18 @@
   const index = $derived(Math.min(at, found.length - 1));
   const current = $derived<Message | undefined>(found[index]);
 
-  // ponytail: the server returns the newest 100 matches. Load more with `before` if anyone steps through that many.
+  // ponytail: only the newest 100 matches. Raise it if anyone steps through that many.
   let asked = 0;
   $effect(() => {
     const q = query.trim();
     const mine = ++asked;
     if (!q) return void (results = null);
     const timer = setTimeout(async () => {
-      let messages: Message[] = [];
-      let failed = false;
-      try {
-        ({ messages } = await api<{ messages: Message[] }>("GET", `/api/messages?q=${encodeURIComponent(q)}`));
-      } catch {
-        failed = true;
-      }
+      // ponytail: reads all notes for every search. Keep an index if someone has enough of them to notice.
+      const all = (await allMessages()) ?? store.messages;
       if (mine !== asked) return;
-      [results, searchFailed] = [messages, failed];
+      const fits = matcher(q);
+      results = all.filter((m) => !m.deleted && fits(text(m))).slice(-100).reverse();
       void go(0);
     }, 150);
     return () => clearTimeout(timer);
@@ -142,7 +137,7 @@
     list?.children[to]?.scrollIntoView({ block: "nearest" });
     if (!(await reach(m.created_at))) return;
     const el = document.getElementById(`m-${m.id}`);
-    if (!el) return ui.say("This note is still on its way to this device");
+    if (!el) return;
     // In the middle of what the list of matches leaves free. In a long note, the match itself is what counts.
     const room = scroller.clientHeight - (panel?.offsetHeight ?? 0);
     const box = ((el.offsetHeight > room && el.querySelector("mark")) || el).getBoundingClientRect();
@@ -295,7 +290,7 @@
           {/each}
         </ul>
       {:else}
-        <p>{searchFailed ? "Search needs a connection to the server." : "Nothing found"}</p>
+        <p>{store.complete ? "Nothing found" : "Nothing found yet, older notes are still on their way to this device."}</p>
       {/if}
     </div>
   {/if}

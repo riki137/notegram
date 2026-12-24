@@ -2,6 +2,7 @@ package io.github.riki137.notegram
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.text.Normalizer
 
 /** The same shapes as web/src/lib/types.ts. */
 @Serializable
@@ -15,7 +16,11 @@ data class FileInfo(
     val duration: Double? = null,
     val thumbhash: String? = null,
     val has_thumb: Boolean = false,
+    /** Decrypts the file and its thumbnail. Empty for files that were added in version 0.1. */
+    val key: String = "",
 ) {
+    fun withKey() = if (key.isEmpty()) copy(key = newKey()) else this
+
     val isVideo get() = mime.startsWith("video/")
     val isVisual get() = (width ?: 0) > 0 && (height ?: 0) > 0 && (isVideo || mime.startsWith("image/"))
 }
@@ -35,6 +40,25 @@ data class Message(
 )
 
 @Serializable data class Preview(val url: String, val title: String, val description: String)
+
+/** What is encrypted in [WireMessage.data]. */
+@Serializable data class Content(val body: String = "", val files: List<FileInfo> = emptyList())
+
+/** A message as the server has it. */
+@Serializable
+data class WireMessage(
+    val id: String,
+    val data: String? = null,
+    val created_at: Long,
+    val edited_at: Long? = null,
+    val deleted: Boolean = false,
+    val seq: Long = 0,
+) {
+    fun open(notes: Notes): Message {
+        val content = if (data == null) Content() else notes.open(id, data) ?: Content("This note can't be decrypted.")
+        return Message(id, content.body, created_at, edited_at, deleted, seq, content.files)
+    }
+}
 
 /** A change waiting to reach the server. */
 @Serializable
@@ -57,15 +81,24 @@ data class Op(
 
 @Serializable data class Me(val id: Long, val name: String, val is_admin: Boolean = false)
 
-@Serializable data class Login(val user: Me, val token: String, val media_key: String)
+@Serializable data class Login(
+    val user: Me? = null,
+    /** Encrypted. Null until the first device creates it. */
+    val key: String? = null,
+    val token: String = "",
+    /** The account still has its password from version 0.1. This is the salt. */
+    val legacy: String? = null,
+)
 
-@Serializable data class Page(val messages: List<Message>, val cursor: Long = 0, val more: Boolean = false)
+@Serializable data class PairCode(val code: String)
 
-@Serializable data class Batch(val messages: List<Message>, val cursor: Long, val reset: Boolean = false)
+@Serializable data class Page(val messages: List<WireMessage>, val cursor: Long = 0, val more: Boolean = false)
+
+@Serializable data class Batch(val messages: List<WireMessage>, val cursor: Long, val reset: Boolean = false)
 
 @Serializable data class Received(val received: Long)
 
-@Serializable data class Status(val app: String = "", val needs_setup: Boolean = false)
+@Serializable data class Status(val app: String = "", val id: String? = null, val needs_setup: Boolean = false)
 
 @Serializable data class Device(val id: Long, val device: String, val last_seen: Long, val current: Boolean)
 
@@ -88,6 +121,17 @@ fun overlay(messages: List<Message>, outbox: List<Op>): List<Message> {
         Message(op.id, ops.getValue(op.id).last { it.kind != Kind.Delete }.body, op.created_at, files = op.files)
     }
     return stored + waiting
+}
+
+private val marks = Regex("\\p{M}+")
+val word = Regex("[\\p{L}\\p{N}\\p{M}]+")
+fun fold(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(marks, "").lowercase()
+fun words(s: String) = word.findAll(s).map { fold(it.value) }.filter { it.isNotEmpty() }.toList()
+
+/** Every word has to be the beginning of some word in the text, without accents: "zlt ko" finds "Žltý kôň". */
+fun matcher(query: String): (String) -> Boolean {
+    val wanted = words(query)
+    return { text -> words(text).let { all -> wanted.isNotEmpty() && wanted.all { q -> all.any { it.startsWith(q) } } } }
 }
 
 /** Applies changes from the server to the window of messages in memory, which starts at `oldest`. */

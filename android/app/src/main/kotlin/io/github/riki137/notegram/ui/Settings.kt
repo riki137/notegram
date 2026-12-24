@@ -62,14 +62,13 @@ import androidx.compose.ui.unit.sp
 import io.github.riki137.notegram.Device
 import io.github.riki137.notegram.Me
 import io.github.riki137.notegram.Repo
-import io.github.riki137.notegram.obj
+import io.github.riki137.notegram.addPerson as add
+import io.github.riki137.notegram.changePassword as change
+import io.github.riki137.notegram.createPairCode
 import io.nayuki.qrcodegen.QrCode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.Serializable
-
-@Serializable private data class PairCode(val code: String)
 
 private enum class Page(val title: String) { Menu("Settings"), Devices("Devices"), People("People"), Person("Add person"), Password("Change password") }
 
@@ -129,13 +128,13 @@ fun Settings(signedOut: () -> Unit, close: () -> Unit) {
         else -> go(Page.Menu)
     }
     fun changePassword() = run {
-        Repo.api.call<Unit>("POST", "/api/password", obj("old" to old, "new" to fresh))
+        change(old, fresh)
         go(Page.Menu)
         say(context, "Password changed. Other devices were signed out.")
     }
     fun addPerson() = run {
         val added = name.trim()
-        Repo.api.call<Unit>("POST", "/api/users", obj("name" to added, "password" to fresh))
+        add(added, fresh)
         go(Page.People)
         say(context, "Added $added")
     }
@@ -219,8 +218,7 @@ fun Settings(signedOut: () -> Unit, close: () -> Unit) {
                                 Quiet("Sign in on another device by scanning a code instead of typing the address and password.")
                                 Primary("Show code", busy) {
                                     run {
-                                        val pair = Repo.api.call<PairCode>("POST", "/api/pair").code
-                                        qr = QrCode.encodeText("$server/pair#$pair", QrCode.Ecc.MEDIUM)
+                                        qr = QrCode.encodeText("$server/pair#${createPairCode()}", QrCode.Ecc.MEDIUM)
                                     }
                                 }
                             }

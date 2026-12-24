@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { api, ApiError, deviceName, isDesktop, server, setServer, withScheme } from "../lib/api";
-  import type { Me } from "../lib/types";
+  import { claim, signIn, status, type SignedIn } from "../lib/account";
+  import { ApiError, isDesktop, server, setServer, withScheme } from "../lib/api";
 
-  let { done }: { done: (me: Me) => void } = $props();
+  let { done }: { done: (s: SignedIn) => void } = $props();
 
   let setup = $state(false);
   let url = $state(server.url);
@@ -13,14 +13,6 @@
   let known = $state(!isDesktop);
   const code = location.pathname === "/pair" ? location.hash.slice(1) : "";
   const android = /Android/.test(navigator.userAgent);
-
-  interface Session { user: Me; token?: string; media_key?: string }
-
-  function accept(s: Session) {
-    if (s.token) setServer({ url: server.url, token: s.token, media_key: s.media_key! });
-    if (code) history.replaceState(null, "", "/");
-    done(s.user);
-  }
 
   async function run(f: () => Promise<void>) {
     busy = true;
@@ -34,14 +26,16 @@
   }
 
   const check = async () => {
-    const s = await api("GET", "/api/status");
-    if (s.app !== "notegram") throw new ApiError(0, "There is no Notegram server at this address.");
-    setup = s.needs_setup;
+    setup = (await status()).needs_setup;
     known = true;
   };
 
-  const claim = () =>
-    run(async () => accept(await api<Session>("POST", "/api/pair/claim", { code, device: deviceName(), native: isDesktop })));
+  const pair = () =>
+    run(async () => {
+      const s = await claim(code);
+      history.replaceState(null, "", "/");
+      done(s);
+    });
 
   const submit = (e: SubmitEvent) => {
     e.preventDefault();
@@ -51,8 +45,7 @@
         url = server.url;
         return check();
       }
-      const body = { name, password, device: deviceName(), native: isDesktop };
-      accept(await api<Session>("POST", setup ? "/api/setup" : "/api/login", body));
+      done(await signIn(name, password, setup));
     });
   };
 
@@ -67,9 +60,9 @@
       <p>Sign in on this device?</p>
       {#if android}
         <a class="primary" href="intent://pair?server={encodeURIComponent(location.origin)}&code={code}#Intent;scheme=notegram;package=io.github.riki137.notegram;end">Open the Android app</a>
-        <button class="secondary" type="button" onclick={claim} disabled={busy}>Use it in this browser</button>
+        <button class="secondary" type="button" onclick={pair} disabled={busy}>Use it in this browser</button>
       {:else}
-        <button class="primary" type="button" onclick={claim} disabled={busy}>Sign in</button>
+        <button class="primary" type="button" onclick={pair} disabled={busy}>Sign in</button>
       {/if}
     {:else if !known}
       <label>Server address <input class="field" bind:value={url} placeholder="notes.example.com" autocapitalize="off" spellcheck="false" required /></label>
